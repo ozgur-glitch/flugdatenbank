@@ -27,8 +27,8 @@ if (
 }
 
 const STORAGE_KEYS = {
-  FLIGHTS: '@flugdatenbank_v12_flights',
-  THEME: '@flugdatenbank_v12_theme',
+  FLIGHTS: '@flugdatenbank_v13_flights',
+  THEME: '@flugdatenbank_v13_theme',
 };
 
 const THEMES = {
@@ -221,6 +221,7 @@ export default function App() {
   const [formModalVisible, setFormModalVisible] = useState(false);
   const [settingsModalVisible, setSettingsModalVisible] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [isAirlineFocused, setIsAirlineFocused] = useState(false);
 
   const dateRef = useRef(null);
   const airlineRef = useRef(null);
@@ -263,6 +264,34 @@ export default function App() {
       ),
     [emailDate, emailTime, arrivalDate, arrivalTime]
   );
+
+  // Alle bisher gespeicherten Airlines (eindeutig & sortiert)
+  const savedAirlines = useMemo(() => {
+    const map = new Map();
+    flights.forEach((f) => {
+      const trimmed = (f.airline || '').trim();
+      if (trimmed) {
+        const key = trimmed.toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, trimmed);
+        }
+      }
+    });
+    return Array.from(map.values()).sort((a, b) =>
+      a.localeCompare(b, 'de', { sensitivity: 'base' })
+    );
+  }, [flights]);
+
+  // Gefilterte Autovervollständigungs-Vorschläge für Airline
+  const airlineSuggestions = useMemo(() => {
+    if (!isAirlineFocused || savedAirlines.length === 0) return [];
+    const q = airline.trim().toLowerCase();
+    return savedAirlines.filter((item) => {
+      const lower = item.toLowerCase();
+      if (!q) return true;
+      return lower.includes(q) && lower !== q;
+    });
+  }, [isAirlineFocused, savedAirlines, airline]);
 
   useEffect(() => {
     const loadData = async () => {
@@ -312,6 +341,7 @@ export default function App() {
 
   const resetForm = () => {
     setEditingId(null);
+    setIsAirlineFocused(false);
     setFlightDate('');
     setAirline('');
     setFlightNumber('');
@@ -334,6 +364,7 @@ export default function App() {
 
   const openEditForm = (item) => {
     setEditingId(item.id);
+    setIsAirlineFocused(false);
     setFlightDate(item.flightDate || '');
     setAirline(item.airline || '');
     setFlightNumber(item.flightNumber || '');
@@ -345,6 +376,12 @@ export default function App() {
     setDepartureTime(item.departureTime || '');
     setExtraFields(Array.isArray(item.extraFields) ? item.extraFields : []);
     setFormModalVisible(true);
+  };
+
+  const handleSelectAirlineSuggestion = (selectedName) => {
+    setAirline(selectedName);
+    setIsAirlineFocused(false);
+    flightNumberRef.current?.focus();
   };
 
   const addExtraField = () => {
@@ -789,9 +826,63 @@ export default function App() {
                   returnKeyType="next"
                   blurOnSubmit={false}
                   value={airline}
-                  onChangeText={setAirline}
-                  onSubmitEditing={() => flightNumberRef.current?.focus()}
+                  onFocus={() => setIsAirlineFocused(true)}
+                  onBlur={() => {
+                    setTimeout(() => setIsAirlineFocused(false), 150);
+                  }}
+                  onChangeText={(t) => {
+                    setAirline(t);
+                    setIsAirlineFocused(true);
+                  }}
+                  onSubmitEditing={() => {
+                    setIsAirlineFocused(false);
+                    flightNumberRef.current?.focus();
+                  }}
                 />
+
+                {/* Autovervollständigung für bereits gespeicherte Airlines */}
+                {airlineSuggestions.length > 0 ? (
+                  <View
+                    style={[
+                      styles.suggestionBox,
+                      {
+                        backgroundColor: theme.inputBg,
+                        borderColor: theme.primary,
+                      },
+                    ]}
+                  >
+                    {airlineSuggestions.map((item, idx) => (
+                      <TouchableOpacity
+                        key={item}
+                        onPress={() => handleSelectAirlineSuggestion(item)}
+                        style={[
+                          styles.suggestionItem,
+                          idx < airlineSuggestions.length - 1 && {
+                            borderBottomWidth: 1,
+                            borderBottomColor: theme.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.suggestionText,
+                            { color: theme.text },
+                          ]}
+                        >
+                          ✈️ {item}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.suggestionHint,
+                            { color: theme.primary },
+                          ]}
+                        >
+                          Übernehmen
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                ) : null}
 
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
                   Flugnummer
@@ -1179,13 +1270,13 @@ export default function App() {
                     BENUTZERHANDBUCH
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
+                    • Bereits gespeicherte Airlines erscheinen beim Tippen oder Fokussieren automatisch als Auswahlvorschlag.
+                  </Text>
+                  <Text style={[styles.guideText, { color: theme.textSecondary }]}>
                     • Die Differenz zwischen Ankunft und E-Mail-Empfang wird im Format HH:MM angezeigt.
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
                     • Unaufgeklappte Einträge zeigen Airline, Flugnummer, Datum und Differenz kompakt auf einer Zeile.
-                  </Text>
-                  <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    • Beim Berühren eines Eintrags klappen die restlichen Informationen auf.
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
                     • Zusatzinfo kann am Ende des Formulars optional über „+ Feld hinzufügen“ ergänzt werden.
@@ -1423,6 +1514,28 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     fontSize: 14,
     marginBottom: 6,
+  },
+  suggestionBox: {
+    borderWidth: 1,
+    borderRadius: 10,
+    marginTop: 2,
+    marginBottom: 6,
+    overflow: 'hidden',
+  },
+  suggestionItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  suggestionText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  suggestionHint: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   twoCol: { flexDirection: 'row', gap: 8 },
   halfInput: { flex: 1 },
