@@ -1,0 +1,1670 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  StyleSheet,
+  Text,
+  View,
+  TextInput,
+  TouchableOpacity,
+  FlatList,
+  Modal,
+  ScrollView,
+  Switch,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  StatusBar,
+} from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+
+// Speicher-Schlüssel für AsyncStorage
+const STORAGE_KEYS = {
+  FLIGHTS: '@flugdatenbank_flights_v1',
+  THEME: '@flugdatenbank_theme_v1',
+};
+
+// Farbpaletten (Aviation Light & Cockpit Dark)
+const THEMES = {
+  light: {
+    mode: 'light',
+    bg: '#F1F5F9',
+    card: '#FFFFFF',
+    cardSecondary: '#E2E8F0',
+    headerBg: '#0A2540',
+    headerText: '#FFFFFF',
+    text: '#0F172A',
+    textSecondary: '#475569',
+    textMuted: '#94A3B8',
+    primary: '#0284C7',
+    primaryLight: '#E0F2FE',
+    accent: '#F59E0B',
+    border: '#CBD5E1',
+    danger: '#EF4444',
+    success: '#10B981',
+    inputBg: '#F8FAFC',
+  },
+  dark: {
+    mode: 'dark',
+    bg: '#090D16',
+    card: '#131B2E',
+    cardSecondary: '#1E293B',
+    headerBg: '#05080F',
+    headerText: '#F8FAFC',
+    text: '#F8FAFC',
+    textSecondary: '#CBD5E1',
+    textMuted: '#64748B',
+    primary: '#38BDF8',
+    primaryLight: '#0C4A6E',
+    accent: '#FBBF24',
+    border: '#1E293B',
+    danger: '#F87171',
+    success: '#34D399',
+    inputBg: '#0F172A',
+  },
+};
+
+// Beispieldaten beim allerersten Start (damit die App sofort erlebbar ist)
+const INITIAL_SAMPLE_FLIGHTS = [
+  {
+    id: '1',
+    flightNumber: 'LH 400',
+    airline: 'Lufthansa',
+    origin: 'FRA',
+    originCity: 'Frankfurt',
+    destination: 'JFK',
+    destinationCity: 'New York',
+    date: '14.05.2025',
+    aircraft: 'Boeing 747-8',
+    seat: '14A',
+    flightClass: 'Business',
+    distanceKm: 6200,
+    durationMin: 510,
+    status: 'Absolviert',
+    notes: 'Fensterplatz über Grönland, pünktliche Landung.',
+  },
+  {
+    id: '2',
+    flightNumber: 'TK 1592',
+    airline: 'Turkish Airlines',
+    origin: 'FRA',
+    originCity: 'Frankfurt',
+    destination: 'IST',
+    destinationCity: 'Istanbul',
+    date: '22.08.2025',
+    aircraft: 'Airbus A321neo',
+    seat: '08F',
+    flightClass: 'Economy',
+    distanceKm: 1865,
+    durationMin: 185,
+    status: 'Geplant',
+    notes: 'Anschlussflug beachten, Online-Check-in 24h vorher.',
+  },
+];
+
+export default function App() {
+  const [isDarkMode, setIsDarkMode] = useState(false); // Standard: Hellmodus
+  const [flights, setFlights] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Filter & Suche
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterStatus, setFilterStatus] = useState('Alle'); // 'Alle' | 'Geplant' | 'Absolviert'
+
+  // Modals
+  const [formModalVisible, setFormModalVisible] = useState(false);
+  const [settingsModalVisible, setSettingsModalVisible] = useState(false);
+  const [detailModalVisible, setDetailModalVisible] = useState(false);
+  const [selectedFlight, setSelectedFlight] = useState(null);
+  const [editingFlightId, setEditingFlightId] = useState(null);
+
+  // Formularfelder
+  const [flightNumber, setFlightNumber] = useState('');
+  const [airline, setAirline] = useState('');
+  const [origin, setOrigin] = useState('');
+  const [originCity, setOriginCity] = useState('');
+  const [destination, setDestination] = useState('');
+  const [destinationCity, setDestinationCity] = useState('');
+  const [date, setDate] = useState('');
+  const [aircraft, setAircraft] = useState('');
+  const [seat, setSeat] = useState('');
+  const [flightClass, setFlightClass] = useState('Economy');
+  const [distanceKm, setDistanceKm] = useState('');
+  const [durationMin, setDurationMin] = useState('');
+  const [status, setStatus] = useState('Geplant');
+  const [notes, setNotes] = useState('');
+
+  const theme = isDarkMode ? THEMES.dark : THEMES.light;
+
+  // 1. Initiales Laden aus AsyncStorage
+  useEffect(() => {
+    const loadAppData = async () => {
+      try {
+        const savedTheme = await AsyncStorage.getItem(STORAGE_KEYS.THEME);
+        if (savedTheme !== null) {
+          setIsDarkMode(savedTheme === 'dark');
+        }
+
+        const savedFlights = await AsyncStorage.getItem(STORAGE_KEYS.FLIGHTS);
+        if (savedFlights !== null) {
+          setFlights(JSON.parse(savedFlights));
+        } else {
+          // Erststart: Beispieldaten speichern
+          setFlights(INITIAL_SAMPLE_FLIGHTS);
+          await AsyncStorage.setItem(
+            STORAGE_KEYS.FLIGHTS,
+            JSON.stringify(INITIAL_SAMPLE_FLIGHTS)
+          );
+        }
+      } catch (error) {
+        Alert.alert('Ladefehler', 'Gespeicherte Daten konnten nicht geladen werden.');
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    loadAppData();
+  }, []);
+
+  // 2. Theme-Wechsel dauerhaft speichern
+  const toggleTheme = async (value) => {
+    setIsDarkMode(value);
+    try {
+      await AsyncStorage.setItem(STORAGE_KEYS.THEME, value ? 'dark' : 'light');
+    } catch (error) {
+      console.error('Fehler beim Speichern des Themes:', error);
+    }
+  };
+
+  // 3. Flüge dauerhaft speichern
+  const persistFlights = async (updatedFlights) => {
+    setFlights(updatedFlights);
+    try {
+      await AsyncStorage.setItem(
+        STORAGE_KEYS.FLIGHTS,
+        JSON.stringify(updatedFlights)
+      );
+    } catch (error) {
+      Alert.alert('Speicherfehler', 'Änderungen konnten nicht gesichert werden.');
+    }
+  };
+
+  // Formular zurücksetzen
+  const resetForm = () => {
+    setEditingFlightId(null);
+    setFlightNumber('');
+    setAirline('');
+    setOrigin('');
+    setOriginCity('');
+    setDestination('');
+    setDestinationCity('');
+    setDate('');
+    setAircraft('');
+    setSeat('');
+    setFlightClass('Economy');
+    setDistanceKm('');
+    setDurationMin('');
+    setStatus('Geplant');
+    setNotes('');
+  };
+
+  // Modal für neuen Flug öffnen
+  const openAddModal = () => {
+    resetForm();
+    setFormModalVisible(true);
+  };
+
+  // Modal zum Bearbeiten öffnen
+  const openEditModal = (flight) => {
+    setEditingFlightId(flight.id);
+    setFlightNumber(flight.flightNumber);
+    setAirline(flight.airline);
+    setOrigin(flight.origin);
+    setOriginCity(flight.originCity || '');
+    setDestination(flight.destination);
+    setDestinationCity(flight.destinationCity || '');
+    setDate(flight.date);
+    setAircraft(flight.aircraft || '');
+    setSeat(flight.seat || '');
+    setFlightClass(flight.flightClass || 'Economy');
+    setDistanceKm(flight.distanceKm ? String(flight.distanceKm) : '');
+    setDurationMin(flight.durationMin ? String(flight.durationMin) : '');
+    setStatus(flight.status || 'Geplant');
+    setNotes(flight.notes || '');
+    setDetailModalVisible(false);
+    setFormModalVisible(true);
+  };
+
+  // Flug speichern (Neu oder Update)
+  const handleSaveFlight = async () => {
+    if (!flightNumber.trim() || !origin.trim() || !destination.trim()) {
+      Alert.alert(
+        'Pflichtfelder fehlen',
+        'Bitte gib mindestens Flugnummer, Start-Airport (IATA) und Ziel-Airport (IATA) an.'
+      );
+      return;
+    }
+
+    const flightObj = {
+      id: editingFlightId || Date.now().toString(),
+      flightNumber: flightNumber.trim().toUpperCase(),
+      airline: airline.trim() || 'Unbekannte Airline',
+      origin: origin.trim().toUpperCase(),
+      originCity: originCity.trim(),
+      destination: destination.trim().toUpperCase(),
+      destinationCity: destinationCity.trim(),
+      date: date.trim() || 'Ohne Datum',
+      aircraft: aircraft.trim(),
+      seat: seat.trim().toUpperCase(),
+      flightClass,
+      distanceKm: parseInt(distanceKm, 10) || 0,
+      durationMin: parseInt(durationMin, 10) || 0,
+      status,
+      notes: notes.trim(),
+    };
+
+    let updated;
+    if (editingFlightId) {
+      updated = flights.map((item) =>
+        item.id === editingFlightId ? flightObj : item
+      );
+    } else {
+      updated = [flightObj, ...flights];
+    }
+
+    await persistFlights(updated);
+    setFormModalVisible(false);
+    resetForm();
+  };
+
+  // Flug löschen
+  const handleDeleteFlight = (id) => {
+    Alert.alert(
+      'Flug löschen',
+      'Möchtest du diesen Flugeintrag unwiderruflich aus der Datenbank entfernen?',
+      [
+        { text: 'Abbrechen', style: 'cancel' },
+        {
+          text: 'Löschen',
+          style: 'destructive',
+          onPress: async () => {
+            const updated = flights.filter((f) => f.id !== id);
+            await persistFlights(updated);
+            setDetailModalVisible(false);
+          },
+        },
+      ]
+    );
+  };
+
+  // Alle Daten zurücksetzen (im Einstellungsmenü)
+  const handleClearAllData = () => {
+    Alert.alert(
+      'Datenbank leeren',
+      'Wirklich ALLE gespeicherten Flüge löschen?',
+      [
+        { text: 'Abbrechen', style: 'cancel' },
+        {
+          text: 'Alles löschen',
+          style: 'destructive',
+          onPress: async () => {
+            await persistFlights([]);
+            setSettingsModalVisible(false);
+          },
+        },
+      ]
+    );
+  };
+
+  // Live-Statistiken berechnen
+  const stats = useMemo(() => {
+    const totalFlights = flights.length;
+    const totalKm = flights.reduce((sum, f) => sum + (f.distanceKm || 0), 0);
+    const totalMinutes = flights.reduce((sum, f) => sum + (f.durationMin || 0), 0);
+    const totalHours = (totalMinutes / 60).toFixed(1);
+
+    const uniqueAirports = new Set();
+    flights.forEach((f) => {
+      if (f.origin) uniqueAirports.add(f.origin);
+      if (f.destination) uniqueAirports.add(f.destination);
+    });
+
+    return {
+      totalFlights,
+      totalKm: totalKm.toLocaleString('de-DE'),
+      totalHours,
+      airportsCount: uniqueAirports.size,
+    };
+  }, [flights]);
+
+  // Gefilterte Liste
+  const filteredFlights = useMemo(() => {
+    return flights.filter((f) => {
+      const matchesStatus =
+        filterStatus === 'Alle' ? true : f.status === filterStatus;
+
+      const q = searchQuery.toLowerCase();
+      const matchesQuery =
+        f.flightNumber.toLowerCase().includes(q) ||
+        f.airline.toLowerCase().includes(q) ||
+        f.origin.toLowerCase().includes(q) ||
+        f.destination.toLowerCase().includes(q) ||
+        (f.originCity && f.originCity.toLowerCase().includes(q)) ||
+        (f.destinationCity && f.destinationCity.toLowerCase().includes(q)) ||
+        (f.aircraft && f.aircraft.toLowerCase().includes(q));
+
+      return matchesStatus && matchesQuery;
+    });
+  }, [flights, filterStatus, searchQuery]);
+
+  // Hilfsfunktion Dauer formatieren
+  const formatDuration = (mins) => {
+    if (!mins || mins <= 0) return '--';
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return `${h}h ${m}m`;
+  };
+
+  // Render einer Bordkarte (Flight Card)
+  const renderFlightCard = ({ item }) => {
+    const isCompleted = item.status === 'Absolviert';
+
+    return (
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onPress={() => {
+          setSelectedFlight(item);
+          setDetailModalVisible(true);
+        }}
+        style={[
+          styles.card,
+          { backgroundColor: theme.card, borderColor: theme.border },
+        ]}
+      >
+        {/* Obere Zeile: Airline, Flugnummer & Status-Badge */}
+        <View style={styles.cardHeader}>
+          <View>
+            <Text style={[styles.airlineText, { color: theme.textSecondary }]}>
+              {item.airline}
+            </Text>
+            <Text style={[styles.flightNumText, { color: theme.primary }]}>
+              {item.flightNumber}
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.statusBadge,
+              {
+                backgroundColor: isCompleted
+                  ? isDarkMode
+                    ? '#064E3B'
+                    : '#D1FAE5'
+                  : isDarkMode
+                  ? '#78350F'
+                  : '#FEF3C7',
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.statusText,
+                {
+                  color: isCompleted ? theme.success : theme.accent,
+                },
+              ]}
+            >
+              {item.status}
+            </Text>
+          </View>
+        </View>
+
+        {/* Mittlere Zeile: Flugroute FRA ✈️ JFK */}
+        <View style={styles.routeContainer}>
+          <View style={styles.airportBlock}>
+            <Text style={[styles.iataCode, { color: theme.text }]}>
+              {item.origin}
+            </Text>
+            <Text
+              style={[styles.cityText, { color: theme.textMuted }]}
+              numberOfLines={1}
+            >
+              {item.originCity || 'Abflug'}
+            </Text>
+          </View>
+
+          <View style={styles.flightPath}>
+            <View style={[styles.dashedLine, { borderColor: theme.border }]} />
+            <Text style={styles.planeIcon}>✈️</Text>
+            <Text style={[styles.durationLabel, { color: theme.textSecondary }]}>
+              {formatDuration(item.durationMin)}
+            </Text>
+          </View>
+
+          <View style={[styles.airportBlock, { alignItems: 'flex-end' }]}>
+            <Text style={[styles.iataCode, { color: theme.text }]}>
+              {item.destination}
+            </Text>
+            <Text
+              style={[styles.cityText, { color: theme.textMuted }]}
+              numberOfLines={1}
+            >
+              {item.destinationCity || 'Ankunft'}
+            </Text>
+          </View>
+        </View>
+
+        {/* Perforierte Trennlinie (Bordkarten-Optik) */}
+        <View style={[styles.ticketDivider, { borderColor: theme.border }]} />
+
+        {/* Untere Zeile: Datum, Flugzeug, Sitzplatz */}
+        <View style={styles.cardFooter}>
+          <Text style={[styles.footerMeta, { color: theme.textSecondary }]}>
+            📅 {item.date}
+          </Text>
+          <Text style={[styles.footerMeta, { color: theme.textSecondary }]}>
+            🛩️ {item.aircraft || 'k. A.'}
+          </Text>
+          <Text style={[styles.footerMeta, { color: theme.textSecondary }]}>
+            💺 {item.seat || '--'} ({item.flightClass})
+          </Text>
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView
+        style={[styles.container, { backgroundColor: theme.bg }]}
+        edges={['top', 'left', 'right']}
+      >
+        <StatusBar
+          barStyle="light-content"
+          backgroundColor={theme.headerBg}
+        />
+
+        {/* TOP HEADER */}
+        <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
+          <View>
+            <Text style={styles.headerSubtitle}>AVIATION LOGBOOK</Text>
+            <Text style={[styles.headerTitle, { color: theme.headerText }]}>
+              Flugdatenbank
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            onPress={() => setSettingsModalVisible(true)}
+            style={styles.settingsButton}
+            accessibilityLabel="Einstellungen öffnen"
+          >
+            <Text style={styles.settingsIcon}>⚙️</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* STATISTIK-DASHBOARD */}
+        <View style={[styles.statsBar, { backgroundColor: theme.headerBg }]}>
+          <View style={styles.statBox}>
+            <Text style={styles.statValue}>{stats.totalFlights}</Text>
+            <Text style={styles.statLabel}>Flüge</Text>
+          </View>
+          <View style={styles.statDivider} />
+          <View style={styles.statBox}>
+            <Text style={styles.statValue}>{stats.totalKm}</Text>
+            <Text style={styles.statLabel}>Kilometer</Text>
+          </View>
+          <View style={styles.statDivider} />
+          <View style={styles.statBox}>
+            <Text style={styles.statValue}>{stats.totalHours}h</Text>
+            <Text style={styles.statLabel}>Flugzeit</Text>
+          </View>
+          <View style={styles.statDivider} />
+          <View style={styles.statBox}>
+            <Text style={styles.statValue}>{stats.airportsCount}</Text>
+            <Text style={styles.statLabel}>Airports</Text>
+          </View>
+        </View>
+
+        {/* SUCHLEISTE & FILTER-CHIPS */}
+        <View style={styles.controlsContainer}>
+          <TextInput
+            style={[
+              styles.searchInput,
+              {
+                backgroundColor: theme.card,
+                color: theme.text,
+                borderColor: theme.border,
+              },
+            ]}
+            placeholder="Suche nach Flugnr., IATA (FRA), Airline, Flugzeug..."
+            placeholderTextColor={theme.textMuted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+
+          <View style={styles.filterRow}>
+            {['Alle', 'Geplant', 'Absolviert'].map((tab) => {
+              const active = filterStatus === tab;
+              return (
+                <TouchableOpacity
+                  key={tab}
+                  onPress={() => setFilterStatus(tab)}
+                  style={[
+                    styles.filterChip,
+                    {
+                      backgroundColor: active ? theme.primary : theme.card,
+                      borderColor: active ? theme.primary : theme.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      { color: active ? '#FFFFFF' : theme.textSecondary },
+                    ]}
+                  >
+                    {tab}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* FLUGLISTE */}
+        {isLoading ? (
+          <View style={styles.emptyState}>
+            <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
+              Lade Flugdatenbank...
+            </Text>
+          </View>
+        ) : (
+          <FlatList
+            data={filteredFlights}
+            keyExtractor={(item) => item.id}
+            renderItem={renderFlightCard}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+            ListEmptyComponent={
+              <View style={styles.emptyState}>
+                <Text style={styles.emptyIcon}>🛫</Text>
+                <Text style={[styles.emptyTitle, { color: theme.text }]}>
+                  Keine Flüge gefunden
+                </Text>
+                <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
+                  Tippe unten rechts auf „+“, um deinen ersten Flug einzutragen.
+                </Text>
+              </View>
+            }
+          />
+        )}
+
+        {/* FLOATING ACTION BUTTON (+) */}
+        <TouchableOpacity
+          onPress={openAddModal}
+          activeOpacity={0.85}
+          style={[styles.fab, { backgroundColor: theme.primary }]}
+        >
+          <Text style={styles.fabIcon}>+</Text>
+        </TouchableOpacity>
+
+        {/* ==========================================================
+            MODAL 1: FLUG HINZUFÜGEN / BEARBEITEN
+        ========================================================== */}
+        <Modal
+          visible={formModalVisible}
+          animationType="slide"
+          transparent={true}
+          onRequestClose={() => setFormModalVisible(false)}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={styles.modalOverlay}
+          >
+            <View
+              style={[
+                styles.modalContainer,
+                { backgroundColor: theme.card, borderColor: theme.border },
+              ]}
+            >
+              <View style={styles.modalHeader}>
+                <Text style={[styles.modalTitle, { color: theme.text }]}>
+                  {editingFlightId ? 'Flug bearbeiten' : 'Neuer Flugeintrag'}
+                </Text>
+                <TouchableOpacity onPress={() => setFormModalVisible(false)}>
+                  <Text style={[styles.closeText, { color: theme.primary }]}>
+                    Abbrechen
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false}>
+                {/* Status Auswahl */}
+                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                  Flugstatus
+                </Text>
+                <View style={styles.segmentRow}>
+                  {['Geplant', 'Absolviert'].map((st) => (
+                    <TouchableOpacity
+                      key={st}
+                      onPress={() => setStatus(st)}
+                      style={[
+                        styles.segmentBtn,
+                        {
+                          backgroundColor:
+                            status === st ? theme.primary : theme.inputBg,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: status === st ? '#FFFFFF' : theme.text,
+                          fontWeight: '600',
+                        }}
+                      >
+                        {st}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                {/* Flugnummer & Airline */}
+                <View style={styles.rowTwoCol}>
+                  <View style={styles.colHalf}>
+                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                      Flugnummer *
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: theme.inputBg,
+                          color: theme.text,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                      placeholder="z.B. LH 400"
+                      placeholderTextColor={theme.textMuted}
+                      autoCapitalize="characters"
+                      value={flightNumber}
+                      onChangeText={setFlightNumber}
+                    />
+                  </View>
+
+                  <View style={styles.colHalf}>
+                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                      Airline
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: theme.inputBg,
+                          color: theme.text,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                      placeholder="z.B. Lufthansa"
+                      placeholderTextColor={theme.textMuted}
+                      value={airline}
+                      onChangeText={setAirline}
+                    />
+                  </View>
+                </View>
+
+                {/* Abflug IATA & Stadt */}
+                <View style={styles.rowTwoCol}>
+                  <View style={styles.colHalf}>
+                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                      Start (IATA) *
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: theme.inputBg,
+                          color: theme.text,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                      placeholder="FRA"
+                      placeholderTextColor={theme.textMuted}
+                      maxLength={4}
+                      autoCapitalize="characters"
+                      value={origin}
+                      onChangeText={setOrigin}
+                    />
+                  </View>
+
+                  <View style={styles.colHalf}>
+                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                      Startstadt
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: theme.inputBg,
+                          color: theme.text,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                      placeholder="Frankfurt"
+                      placeholderTextColor={theme.textMuted}
+                      value={originCity}
+                      onChangeText={setOriginCity}
+                    />
+                  </View>
+                </View>
+
+                {/* Ziel IATA & Stadt */}
+                <View style={styles.rowTwoCol}>
+                  <View style={styles.colHalf}>
+                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                      Ziel (IATA) *
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: theme.inputBg,
+                          color: theme.text,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                      placeholder="JFK"
+                      placeholderTextColor={theme.textMuted}
+                      maxLength={4}
+                      autoCapitalize="characters"
+                      value={destination}
+                      onChangeText={setDestination}
+                    />
+                  </View>
+
+                  <View style={styles.colHalf}>
+                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                      Zielstadt
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: theme.inputBg,
+                          color: theme.text,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                      placeholder="New York"
+                      placeholderTextColor={theme.textMuted}
+                      value={destinationCity}
+                      onChangeText={setDestinationCity}
+                    />
+                  </View>
+                </View>
+
+                {/* Datum & Flugzeugtyp */}
+                <View style={styles.rowTwoCol}>
+                  <View style={styles.colHalf}>
+                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                      Datum
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: theme.inputBg,
+                          color: theme.text,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                      placeholder="TT.MM.JJJJ"
+                      placeholderTextColor={theme.textMuted}
+                      value={date}
+                      onChangeText={setDate}
+                    />
+                  </View>
+
+                  <View style={styles.colHalf}>
+                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                      Flugzeugtyp
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: theme.inputBg,
+                          color: theme.text,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                      placeholder="z.B. A350-900"
+                      placeholderTextColor={theme.textMuted}
+                      value={aircraft}
+                      onChangeText={setAircraft}
+                    />
+                  </View>
+                </View>
+
+                {/* Distanz & Flugzeit */}
+                <View style={styles.rowTwoCol}>
+                  <View style={styles.colHalf}>
+                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                      Distanz (km)
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: theme.inputBg,
+                          color: theme.text,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                      placeholder="z.B. 6200"
+                      placeholderTextColor={theme.textMuted}
+                      keyboardType="numeric"
+                      value={distanceKm}
+                      onChangeText={setDistanceKm}
+                    />
+                  </View>
+
+                  <View style={styles.colHalf}>
+                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                      Dauer (Minuten)
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: theme.inputBg,
+                          color: theme.text,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                      placeholder="z.B. 510"
+                      placeholderTextColor={theme.textMuted}
+                      keyboardType="numeric"
+                      value={durationMin}
+                      onChangeText={setDurationMin}
+                    />
+                  </View>
+                </View>
+
+                {/* Sitzplatz & Reiseklasse */}
+                <View style={styles.rowTwoCol}>
+                  <View style={styles.colHalf}>
+                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                      Sitzplatz
+                    </Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: theme.inputBg,
+                          color: theme.text,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                      placeholder="z.B. 12A"
+                      placeholderTextColor={theme.textMuted}
+                      autoCapitalize="characters"
+                      value={seat}
+                      onChangeText={setSeat}
+                    />
+                  </View>
+
+                  <View style={styles.colHalf}>
+                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                      Klasse
+                    </Text>
+                    <View style={styles.classRow}>
+                      {['Economy', 'Business', 'First'].map((cls) => (
+                        <TouchableOpacity
+                          key={cls}
+                          onPress={() => setFlightClass(cls)}
+                          style={[
+                            styles.classChip,
+                            {
+                              backgroundColor:
+                                flightClass === cls
+                                  ? theme.primary
+                                  : theme.inputBg,
+                              borderColor: theme.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              fontWeight: '600',
+                              color: flightClass === cls ? '#FFF' : theme.text,
+                            }}
+                          >
+                            {cls === 'Economy' ? 'Eco' : cls === 'Business' ? 'Biz' : '1st'}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </View>
+                </View>
+
+                {/* Notizen */}
+                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                  Notizen / Besonderheiten
+                </Text>
+                <TextInput
+                  style={[
+                    styles.input,
+                    styles.textArea,
+                    {
+                      backgroundColor: theme.inputBg,
+                      color: theme.text,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                  placeholder="Buchungscode, Gate, Sitzkomfort..."
+                  placeholderTextColor={theme.textMuted}
+                  multiline
+                  numberOfLines={3}
+                  value={notes}
+                  onChangeText={setNotes}
+                />
+
+                <TouchableOpacity
+                  onPress={handleSaveFlight}
+                  style={[styles.saveButton, { backgroundColor: theme.primary }]}
+                >
+                  <Text style={styles.saveButtonText}>
+                    {editingFlightId ? 'Änderungen speichern' : 'Flug speichern'}
+                  </Text>
+                </TouchableOpacity>
+              </ScrollView>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
+
+        {/* ==========================================================
+            MODAL 2: FLUG-DETAILS ANSICHT
+        ========================================================== */}
+        <Modal
+          visible={detailModalVisible}
+          animationType="fade"
+          transparent={true}
+          onRequestClose={() => setDetailModalVisible(false)}
+        >
+          <View style={styles.modalOverlay}>
+            {selectedFlight && (
+              <View
+                style={[
+                  styles.detailContainer,
+                  { backgroundColor: theme.card, borderColor: theme.border },
+                ]}
+              >
+                <View style={styles.modalHeader}>
+                  <Text style={[styles.modalTitle, { color: theme.primary }]}>
+                    {selectedFlight.flightNumber} • {selectedFlight.airline}
+                  </Text>
+                  <TouchableOpacity onPress={() => setDetailModalVisible(false)}>
+                    <Text style={[styles.closeText, { color: theme.textSecondary }]}>
+                      ✕
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View
+                  style={[
+                    styles.detailRouteBox,
+                    { backgroundColor: theme.inputBg },
+                  ]}
+                >
+                  <View>
+                    <Text style={[styles.detailIata, { color: theme.text }]}>
+                      {selectedFlight.origin}
+                    </Text>
+                    <Text style={{ color: theme.textSecondary }}>
+                      {selectedFlight.originCity || 'Abflug'}
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 26 }}>✈️</Text>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={[styles.detailIata, { color: theme.text }]}>
+                      {selectedFlight.destination}
+                    </Text>
+                    <Text style={{ color: theme.textSecondary }}>
+                      {selectedFlight.destinationCity || 'Ankunft'}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.detailGrid}>
+                  <Text style={[styles.detailRow, { color: theme.text }]}>
+                    <Text style={{ fontWeight: '700' }}>Status: </Text>
+                    {selectedFlight.status}
+                  </Text>
+                  <Text style={[styles.detailRow, { color: theme.text }]}>
+                    <Text style={{ fontWeight: '700' }}>Datum: </Text>
+                    {selectedFlight.date}
+                  </Text>
+                  <Text style={[styles.detailRow, { color: theme.text }]}>
+                    <Text style={{ fontWeight: '700' }}>Flugzeug: </Text>
+                    {selectedFlight.aircraft || 'Keine Angabe'}
+                  </Text>
+                  <Text style={[styles.detailRow, { color: theme.text }]}>
+                    <Text style={{ fontWeight: '700' }}>Sitz & Klasse: </Text>
+                    {selectedFlight.seat || '--'} ({selectedFlight.flightClass})
+                  </Text>
+                  <Text style={[styles.detailRow, { color: theme.text }]}>
+                    <Text style={{ fontWeight: '700' }}>Distanz & Dauer: </Text>
+                    {selectedFlight.distanceKm} km •{' '}
+                    {formatDuration(selectedFlight.durationMin)}
+                  </Text>
+                  {selectedFlight.notes ? (
+                    <View
+                      style={[
+                        styles.notesBox,
+                        { backgroundColor: theme.inputBg, borderColor: theme.border },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontWeight: '700',
+                          color: theme.textSecondary,
+                          marginBottom: 4,
+                        }}
+                      >
+                        Notizen:
+                      </Text>
+                      <Text style={{ color: theme.text }}>
+                        {selectedFlight.notes}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+
+                <View style={styles.detailActions}>
+                  <TouchableOpacity
+                    onPress={() => openEditModal(selectedFlight)}
+                    style={[
+                      styles.actionBtn,
+                      { backgroundColor: theme.primary },
+                    ]}
+                  >
+                    <Text style={styles.actionBtnText}>Bearbeiten</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={() => handleDeleteFlight(selectedFlight.id)}
+                    style={[
+                      styles.actionBtn,
+                      { backgroundColor: theme.danger },
+                    ]}
+                  >
+                    <Text style={styles.actionBtnText}>Löschen</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </View>
+        </Modal>
+
+        {/* ==========================================================
+            MODAL 3: EINSTELLUNGEN, HANDBUCH & ENTWICKLER-INFO
+        ========================================================== */}
+        <Modal
+          visible={settingsModalVisible}
+          animationType="slide"
+          transparent={true}
+          onRequestClose={() => setSettingsModalVisible(false)}
+        >
+          <View style={styles.modalOverlay}>
+            <View
+              style={[
+                styles.modalContainer,
+                { backgroundColor: theme.card, borderColor: theme.border },
+              ]}
+            >
+              <View style={styles.modalHeader}>
+                <Text style={[styles.modalTitle, { color: theme.text }]}>
+                  ⚙️ Einstellungen & Info
+                </Text>
+                <TouchableOpacity onPress={() => setSettingsModalVisible(false)}>
+                  <Text style={[styles.closeText, { color: theme.primary }]}>
+                    Fertig
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false}>
+                {/* 1. DARSTELLUNG (DARK / LIGHT MODE) */}
+                <View
+                  style={[
+                    styles.settingsSection,
+                    { backgroundColor: theme.inputBg, borderColor: theme.border },
+                  ]}
+                >
+                  <Text style={[styles.sectionHeader, { color: theme.primary }]}>
+                    ERSCHEINUNGSBILD
+                  </Text>
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.switchTitle, { color: theme.text }]}>
+                        Dunkelmodus (Cockpit Dark Mode)
+                      </Text>
+                      <Text style={{ fontSize: 12, color: theme.textSecondary }}>
+                        {isDarkMode
+                          ? 'Aktiviert – schont die Augen bei Nachtflügen'
+                          : 'Deaktiviert – klassischer Hellmodus aktiv'}
+                      </Text>
+                    </View>
+                    <Switch
+                      value={isDarkMode}
+                      onValueChange={toggleTheme}
+                      trackColor={{ false: '#CBD5E1', true: theme.primary }}
+                      thumbColor="#FFFFFF"
+                    />
+                  </View>
+                </View>
+
+                {/* 2. BENUTZERHANDBUCH */}
+                <View
+                  style={[
+                    styles.settingsSection,
+                    { backgroundColor: theme.inputBg, borderColor: theme.border },
+                  ]}
+                >
+                  <Text style={[styles.sectionHeader, { color: theme.primary }]}>
+                    📖 BENUTZERHANDBUCH
+                  </Text>
+
+                  <Text style={[styles.manualHeading, { color: theme.text }]}>
+                    1. Flüge erfassen & verwalten
+                  </Text>
+                  <Text style={[styles.manualText, { color: theme.textSecondary }]}>
+                    Tippe auf das blaue „+“-Symbol unten rechts, um einen neuen Flug
+                    anzulegen. Pflichtfelder sind Flugnummer, Start-IATA (z. B. FRA)
+                    und Ziel-IATA (z. B. JFK). Alle übrigen Angaben wie Flugzeugtyp,
+                    Distanz und Sitzplatz sind optional.
+                  </Text>
+
+                  <Text style={[styles.manualHeading, { color: theme.text }]}>
+                    2. Bordkarten-Details & Bearbeitung
+                  </Text>
+                  <Text style={[styles.manualText, { color: theme.textSecondary }]}>
+                    Tippe auf eine beliebige Flugkarte in der Übersicht, um alle
+                    gespeicherten Details inklusive Notizen einzusehen, den Flug zu
+                    bearbeiten oder zu löschen.
+                  </Text>
+
+                  <Text style={[styles.manualHeading, { color: theme.text }]}>
+                    3. Live-Statistiken & Filter
+                  </Text>
+                  <Text style={[styles.manualText, { color: theme.textSecondary }]}>
+                    Die Kopfleiste berechnet automatisch deine Gesamtflüge,
+                    zurückgelegten Kilometer, Flugstunden und besuchten Flughäfen.
+                    Über die Suchleiste und Filter-Tabs („Alle“, „Geplant“,
+                    „Absolviert“) findest du jeden Eintrag sofort.
+                  </Text>
+
+                  <Text style={[styles.manualHeading, { color: theme.text }]}>
+                    4. Lokale Datenspeicherung
+                  </Text>
+                  <Text style={[styles.manualText, { color: theme.textSecondary }]}>
+                    Alle Flüge und deine Design-Einstellung werden lokal und offline
+                    auf deinem Gerät gespeichert und bleiben nach dem Schließen der
+                    App dauerhaft erhalten.
+                  </Text>
+                </View>
+
+                {/* 3. ENTWICKLERINFORMATIONEN */}
+                <View
+                  style={[
+                    styles.settingsSection,
+                    { backgroundColor: theme.inputBg, borderColor: theme.border },
+                  ]}
+                >
+                  <Text style={[styles.sectionHeader, { color: theme.primary }]}>
+                    👨‍💻 ENTWICKLERINFORMATIONEN
+                  </Text>
+                  <Text style={[styles.devRow, { color: theme.text }]}>
+                    <Text style={{ fontWeight: '700' }}>Entwickler: </Text>
+                    Özgür Cetin
+                  </Text>
+                  <Text style={[styles.devRow, { color: theme.text }]}>
+                    <Text style={{ fontWeight: '700' }}>E-Mail: </Text>
+                    ozgur.cetin@web.de
+                  </Text>
+                  <Text style={[styles.devRow, { color: theme.textSecondary }]}>
+                    <Text style={{ fontWeight: '700' }}>App-Version: </Text>
+                    1.0.0 (Expo SDK 51)
+                  </Text>
+                </View>
+
+                {/* 4. DATENBANK ZURÜCKSETZEN */}
+                <TouchableOpacity
+                  onPress={handleClearAllData}
+                  style={[
+                    styles.resetDbButton,
+                    { borderColor: theme.danger },
+                  ]}
+                >
+                  <Text style={{ color: theme.danger, fontWeight: '700' }}>
+                    Alle gespeicherten Flüge löschen
+                  </Text>
+                </TouchableOpacity>
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  header: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 14,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  headerSubtitle: {
+    color: '#38BDF8',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+  },
+  headerTitle: {
+    fontSize: 26,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  settingsButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  settingsIcon: {
+    fontSize: 20,
+  },
+  statsBar: {
+    flexDirection: 'row',
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderBottomLeftRadius: 20,
+    borderBottomRightRadius: 20,
+    justifyContent: 'space-around',
+    alignItems: 'center',
+  },
+  statBox: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  statValue: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  statLabel: {
+    color: '#94A3B8',
+    fontSize: 11,
+    marginTop: 2,
+    fontWeight: '600',
+  },
+  statDivider: {
+    width: 1,
+    height: 26,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+  },
+  controlsContainer: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 6,
+  },
+  searchInput: {
+    height: 44,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    fontSize: 14,
+    borderWidth: 1,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    marginTop: 10,
+    gap: 8,
+  },
+  filterChip: {
+    paddingVertical: 7,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  filterChipText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  listContent: {
+    padding: 16,
+    paddingBottom: 100,
+  },
+  card: {
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 14,
+    borderWidth: 1,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  airlineText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  flightNumText: {
+    fontSize: 17,
+    fontWeight: '800',
+    marginTop: 1,
+  },
+  statusBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  statusText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  routeContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginVertical: 14,
+  },
+  airportBlock: {
+    width: '28%',
+  },
+  iataCode: {
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  cityText: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  flightPath: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  dashedLine: {
+    position: 'absolute',
+    width: '85%',
+    borderBottomWidth: 1.5,
+    borderStyle: 'dashed',
+    top: 11,
+  },
+  planeIcon: {
+    fontSize: 18,
+    paddingHorizontal: 6,
+  },
+  durationLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  ticketDivider: {
+    borderBottomWidth: 1,
+    borderStyle: 'dashed',
+    marginBottom: 10,
+  },
+  cardFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  footerMeta: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  fab: {
+    position: 'absolute',
+    right: 20,
+    bottom: 26,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 5,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  fabIcon: {
+    color: '#FFFFFF',
+    fontSize: 32,
+    fontWeight: '400',
+    lineHeight: 34,
+  },
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 60,
+    paddingHorizontal: 24,
+  },
+  emptyIcon: {
+    fontSize: 46,
+    marginBottom: 12,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    marginBottom: 6,
+  },
+  emptyText: {
+    fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'flex-end',
+  },
+  modalContainer: {
+    height: '88%',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    borderWidth: 1,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  closeText: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  inputLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 5,
+    marginTop: 10,
+  },
+  input: {
+    height: 44,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 15,
+    borderWidth: 1,
+  },
+  textArea: {
+    height: 80,
+    paddingTop: 10,
+    textAlignVertical: 'top',
+  },
+  rowTwoCol: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  colHalf: {
+    flex: 1,
+  },
+  segmentRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  segmentBtn: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  classRow: {
+    flexDirection: 'row',
+    gap: 5,
+    height: 44,
+    alignItems: 'center',
+  },
+  classChip: {
+    flex: 1,
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  saveButton: {
+    height: 50,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 22,
+    marginBottom: 30,
+  },
+  saveButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  detailContainer: {
+    margin: 20,
+    marginBottom: 'auto',
+    marginTop: 'auto',
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
+  },
+  detailRouteBox: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 16,
+    borderRadius: 14,
+    marginBottom: 16,
+  },
+  detailIata: {
+    fontSize: 28,
+    fontWeight: '900',
+  },
+  detailGrid: {
+    gap: 8,
+  },
+  detailRow: {
+    fontSize: 15,
+  },
+  notesBox: {
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginTop: 6,
+  },
+  detailActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 20,
+  },
+  actionBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  actionBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 15,
+  },
+  settingsSection: {
+    padding: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 16,
+  },
+  sectionHeader: {
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginBottom: 10,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  switchTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  manualHeading: {
+    fontSize: 14,
+    fontWeight: '700',
+    marginTop: 10,
+    marginBottom: 3,
+  },
+  manualText: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  devRow: {
+    fontSize: 14,
+    marginBottom: 6,
+  },
+  resetDbButton: {
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 30,
+  },
+});
