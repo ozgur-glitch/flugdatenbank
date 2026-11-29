@@ -17,10 +17,9 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
-// Neuer Speicher-Schlüssel (v2 nach Reset der Datenbankstruktur)
 const STORAGE_KEYS = {
-  FLIGHTS: '@flugdatenbank_v2_flights',
-  THEME: '@flugdatenbank_v2_theme',
+  FLIGHTS: '@flugdatenbank_v6_flights',
+  THEME: '@flugdatenbank_v6_theme',
 };
 
 const THEMES = {
@@ -60,19 +59,61 @@ const THEMES = {
   },
 };
 
-// Parst Datum & Uhrzeit im Format "DD.MM.YYYY HH:mm" (z.B. "15.05.2025 14:30")
-function parseDateTimeDE(str) {
-  if (!str || typeof str !== 'string') return null;
-  const match = str
-    .trim()
-    .match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})\s+(\d{1,2}):(\d{2})$/);
-  if (!match) return null;
+function sanitizeDateDigits(raw) {
+  return (raw || '').replace(/\D/g, '').slice(0, 8);
+}
 
-  const day = parseInt(match[1], 10);
-  const month = parseInt(match[2], 10) - 1;
-  const year = parseInt(match[3], 10);
-  const hour = parseInt(match[4], 10);
-  const minute = parseInt(match[5], 10);
+function sanitizeTimeDigits(raw) {
+  return (raw || '').replace(/\D/g, '').slice(0, 4);
+}
+
+function formatDateField(digits) {
+  const clean = sanitizeDateDigits(digits);
+  if (!clean) return '';
+  if (clean.length <= 2) return clean;
+  if (clean.length <= 4) return `${clean.slice(0, 2)}.${clean.slice(2, 4)}`;
+  return `${clean.slice(0, 2)}.${clean.slice(2, 4)}.${clean.slice(4, 8)}`;
+}
+
+function formatTimeField(digits) {
+  const clean = sanitizeTimeDigits(digits);
+  if (!clean) return '';
+  if (clean.length <= 2) return clean;
+  return `${clean.slice(0, 2)}:${clean.slice(2, 4)}`;
+}
+
+function displayDate(digits) {
+  const formatted = formatDateField(digits);
+  return formatted || '—';
+}
+
+function displayTime(digits) {
+  const formatted = formatTimeField(digits);
+  return formatted || '—';
+}
+
+function formatDateTimeRow(dateDigits, timeDigits) {
+  const d = displayDate(dateDigits);
+  const t = displayTime(timeDigits);
+  if (d === '—' && t === '—') return '—';
+  return `${d} ${t}`.trim();
+}
+
+function formatAirlineAndFlight(airline, flightNumber) {
+  const parts = [airline, flightNumber].map((s) => (s || '').trim()).filter(Boolean);
+  return parts.length > 0 ? parts.join(' ') : '—';
+}
+
+function buildDateTime(dateDigits, timeDigits) {
+  const d = sanitizeDateDigits(dateDigits);
+  const t = sanitizeTimeDigits(timeDigits);
+  if (d.length !== 8 || t.length !== 4) return null;
+
+  const day = parseInt(d.slice(0, 2), 10);
+  const month = parseInt(d.slice(2, 4), 10) - 1;
+  const year = parseInt(d.slice(4, 8), 10);
+  const hour = parseInt(t.slice(0, 2), 10);
+  const minute = parseInt(t.slice(2, 4), 10);
 
   if (
     month < 0 ||
@@ -98,25 +139,26 @@ function parseDateTimeDE(str) {
   return dt;
 }
 
-// Berechnet Punkt 8: Differenz in Stunden und Minuten zwischen Punkt 6 (Ankunft) und Punkt 5 (E-Mail-Empfang)
-function calculateDiffArrivalMinusEmail(emailReceivedStr, arrivalStr) {
-  const emailDate = parseDateTimeDE(emailReceivedStr);
-  const arrivalDate = parseDateTimeDE(arrivalStr);
+function calculateDiffArrivalMinusEmail(
+  emailDateDigits,
+  emailTimeDigits,
+  arrivalDateDigits,
+  arrivalTimeDigits
+) {
+  const emailDt = buildDateTime(emailDateDigits, emailTimeDigits);
+  const arrivalDt = buildDateTime(arrivalDateDigits, arrivalTimeDigits);
 
-  if (!emailDate || !arrivalDate) {
-    return {
-      valid: false,
-      label: '—',
-      totalMinutes: null,
-    };
+  if (!emailDt || !arrivalDt) {
+    return { valid: false, label: '—', totalMinutes: null };
   }
 
-  const diffMs = arrivalDate.getTime() - emailDate.getTime();
-  const totalMinutes = Math.round(diffMs / 60000);
+  const totalMinutes = Math.round(
+    (arrivalDt.getTime() - emailDt.getTime()) / 60000
+  );
   const sign = totalMinutes < 0 ? '-' : '';
-  const absMinutes = Math.abs(totalMinutes);
-  const hours = Math.floor(absMinutes / 60);
-  const minutes = absMinutes % 60;
+  const absMin = Math.abs(totalMinutes);
+  const hours = Math.floor(absMin / 60);
+  const minutes = absMin % 60;
 
   return {
     valid: true,
@@ -126,12 +168,11 @@ function calculateDiffArrivalMinusEmail(emailReceivedStr, arrivalStr) {
 }
 
 export default function App() {
-  const [isDarkMode, setIsDarkMode] = useState(false); // Standard: Hellmodus
+  const [isDarkMode, setIsDarkMode] = useState(false);
   const [flights, setFlights] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Modals
   const [formModalVisible, setFormModalVisible] = useState(false);
   const [detailModalVisible, setDetailModalVisible] = useState(false);
   const [settingsModalVisible, setSettingsModalVisible] = useState(false);
@@ -145,27 +186,31 @@ export default function App() {
   const [airline, setAirline] = useState('');
   // 3) Flugnummer
   const [flightNumber, setFlightNumber] = useState('');
-  // 4) Zusatzinfofelder
-  const [routeInfo, setRouteInfo] = useState('');
-  const [aircraftInfo, setAircraftInfo] = useState('');
-  const [seatInfo, setSeatInfo] = useState('');
-  const [extraNotes, setExtraNotes] = useState('');
   // 5) Empfang der E-Mail mit Datum und Uhrzeit
-  const [emailReceivedAt, setEmailReceivedAt] = useState('');
+  const [emailDate, setEmailDate] = useState('');
+  const [emailTime, setEmailTime] = useState('');
   // 6) Ankunftszeit und Datum
-  const [arrivalAt, setArrivalAt] = useState('');
+  const [arrivalDate, setArrivalDate] = useState('');
+  const [arrivalTime, setArrivalTime] = useState('');
   // 7) Abflugszeit und Datum
-  const [departureAt, setDepartureAt] = useState('');
+  const [departureDate, setDepartureDate] = useState('');
+  const [departureTime, setDepartureTime] = useState('');
+  // 4) Optionale Zusatzinfofelder
+  const [extraFields, setExtraFields] = useState([]);
 
   const theme = isDarkMode ? THEMES.dark : THEMES.light;
 
-  // 8) Live-Berechnung der Differenz (Punkt 6 minus Punkt 5)
   const liveDiff = useMemo(
-    () => calculateDiffArrivalMinusEmail(emailReceivedAt, arrivalAt),
-    [emailReceivedAt, arrivalAt]
+    () =>
+      calculateDiffArrivalMinusEmail(
+        emailDate,
+        emailTime,
+        arrivalDate,
+        arrivalTime
+      ),
+    [emailDate, emailTime, arrivalDate, arrivalTime]
   );
 
-  // Laden aus AsyncStorage
   useEffect(() => {
     const loadData = async () => {
       try {
@@ -173,7 +218,6 @@ export default function App() {
         if (savedTheme !== null) {
           setIsDarkMode(savedTheme === 'dark');
         }
-
         const savedFlights = await AsyncStorage.getItem(STORAGE_KEYS.FLIGHTS);
         if (savedFlights !== null) {
           setFlights(JSON.parse(savedFlights));
@@ -212,13 +256,13 @@ export default function App() {
     setFlightDate('');
     setAirline('');
     setFlightNumber('');
-    setRouteInfo('');
-    setAircraftInfo('');
-    setSeatInfo('');
-    setExtraNotes('');
-    setEmailReceivedAt('');
-    setArrivalAt('');
-    setDepartureAt('');
+    setEmailDate('');
+    setEmailTime('');
+    setArrivalDate('');
+    setArrivalTime('');
+    setDepartureDate('');
+    setDepartureTime('');
+    setExtraFields([]);
   };
 
   const openNewForm = () => {
@@ -231,15 +275,32 @@ export default function App() {
     setFlightDate(item.flightDate || '');
     setAirline(item.airline || '');
     setFlightNumber(item.flightNumber || '');
-    setRouteInfo(item.routeInfo || '');
-    setAircraftInfo(item.aircraftInfo || '');
-    setSeatInfo(item.seatInfo || '');
-    setExtraNotes(item.extraNotes || '');
-    setEmailReceivedAt(item.emailReceivedAt || '');
-    setArrivalAt(item.arrivalAt || '');
-    setDepartureAt(item.departureAt || '');
+    setEmailDate(item.emailDate || '');
+    setEmailTime(item.emailTime || '');
+    setArrivalDate(item.arrivalDate || '');
+    setArrivalTime(item.arrivalTime || '');
+    setDepartureDate(item.departureDate || '');
+    setDepartureTime(item.departureTime || '');
+    setExtraFields(Array.isArray(item.extraFields) ? item.extraFields : []);
     setDetailModalVisible(false);
     setFormModalVisible(true);
+  };
+
+  const addExtraField = () => {
+    setExtraFields((prev) => [
+      ...prev,
+      { id: `${Date.now()}_${prev.length}`, label: '', value: '' },
+    ]);
+  };
+
+  const updateExtraField = (id, key, text) => {
+    setExtraFields((prev) =>
+      prev.map((f) => (f.id === id ? { ...f, [key]: text } : f))
+    );
+  };
+
+  const removeExtraField = (id) => {
+    setExtraFields((prev) => prev.filter((f) => f.id !== id));
   };
 
   const handleSave = async () => {
@@ -251,20 +312,33 @@ export default function App() {
       return;
     }
 
-    const diffCalc = calculateDiffArrivalMinusEmail(emailReceivedAt, arrivalAt);
+    const cleanedExtras = extraFields
+      .map((f) => ({
+        id: f.id,
+        label: f.label.trim(),
+        value: f.value.trim(),
+      }))
+      .filter((f) => f.label || f.value);
+
+    const diffCalc = calculateDiffArrivalMinusEmail(
+      emailDate,
+      emailTime,
+      arrivalDate,
+      arrivalTime
+    );
 
     const record = {
       id: editingId || Date.now().toString(),
-      flightDate: flightDate.trim(),
+      flightDate: sanitizeDateDigits(flightDate),
       airline: airline.trim(),
       flightNumber: flightNumber.trim().toUpperCase(),
-      routeInfo: routeInfo.trim(),
-      aircraftInfo: aircraftInfo.trim(),
-      seatInfo: seatInfo.trim(),
-      extraNotes: extraNotes.trim(),
-      emailReceivedAt: emailReceivedAt.trim(),
-      arrivalAt: arrivalAt.trim(),
-      departureAt: departureAt.trim(),
+      emailDate: sanitizeDateDigits(emailDate),
+      emailTime: sanitizeTimeDigits(emailTime),
+      arrivalDate: sanitizeDateDigits(arrivalDate),
+      arrivalTime: sanitizeTimeDigits(arrivalTime),
+      departureDate: sanitizeDateDigits(departureDate),
+      departureTime: sanitizeTimeDigits(departureTime),
+      extraFields: cleanedExtras,
       diffLabel: diffCalc.label,
       diffMinutes: diffCalc.totalMinutes,
     };
@@ -314,29 +388,32 @@ export default function App() {
   const filteredFlights = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return flights;
-    return flights.filter((f) =>
-      [
-        f.flightDate,
+    return flights.filter((f) => {
+      const extrasText = (f.extraFields || [])
+        .map((x) => `${x.label} ${x.value}`)
+        .join(' ');
+      return [
+        displayDate(f.flightDate),
+        formatAirlineAndFlight(f.airline, f.flightNumber),
         f.airline,
         f.flightNumber,
-        f.routeInfo,
-        f.aircraftInfo,
-        f.seatInfo,
-        f.extraNotes,
-        f.emailReceivedAt,
-        f.arrivalAt,
-        f.departureAt,
+        formatDateTimeRow(f.emailDate, f.emailTime),
+        formatDateTimeRow(f.arrivalDate, f.arrivalTime),
+        formatDateTimeRow(f.departureDate, f.departureTime),
         f.diffLabel,
+        extrasText,
       ]
         .filter(Boolean)
-        .some((val) => val.toLowerCase().includes(q))
-    );
+        .some((val) => val.toLowerCase().includes(q));
+    });
   }, [flights, searchQuery]);
 
   const renderItem = ({ item }) => {
     const diffInfo = calculateDiffArrivalMinusEmail(
-      item.emailReceivedAt,
-      item.arrivalAt
+      item.emailDate,
+      item.emailTime,
+      item.arrivalDate,
+      item.arrivalTime
     );
 
     return (
@@ -352,22 +429,12 @@ export default function App() {
         ]}
       >
         <View style={styles.cardTop}>
-          <View>
-            <Text style={[styles.cardAirline, { color: theme.textSecondary }]}>
-              {item.airline || 'Airline —'}
-            </Text>
-            <Text style={[styles.cardFlightNo, { color: theme.primary }]}>
-              {item.flightNumber || 'Flugnr. —'}
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.datePill,
-              { backgroundColor: theme.primarySoft },
-            ]}
-          >
+          <Text style={[styles.cardAirlineFlight, { color: theme.primary }]}>
+            {formatAirlineAndFlight(item.airline, item.flightNumber)}
+          </Text>
+          <View style={[styles.datePill, { backgroundColor: theme.primarySoft }]}>
             <Text style={[styles.datePillText, { color: theme.primary }]}>
-              {item.flightDate || 'Datum —'}
+              {displayDate(item.flightDate)}
             </Text>
           </View>
         </View>
@@ -375,44 +442,56 @@ export default function App() {
         <View style={[styles.divider, { borderColor: theme.border }]} />
 
         <View style={styles.metaBlock}>
-          <Text style={[styles.metaLine, { color: theme.text }]}>
-            <Text style={styles.bold}>5) E-Mail-Empfang: </Text>
-            {item.emailReceivedAt || '—'}
-          </Text>
-          <Text style={[styles.metaLine, { color: theme.text }]}>
-            <Text style={styles.bold}>7) Abflug: </Text>
-            {item.departureAt || '—'}
-          </Text>
-          <Text style={[styles.metaLine, { color: theme.text }]}>
-            <Text style={styles.bold}>6) Ankunft: </Text>
-            {item.arrivalAt || '—'}
-          </Text>
+          <View style={styles.alignedRow}>
+            <Text style={[styles.rowLabel, { color: theme.textSecondary }]}>
+              Empfang der E-Mail:
+            </Text>
+            <Text style={[styles.rowValue, { color: theme.text }]}>
+              {formatDateTimeRow(item.emailDate, item.emailTime)}
+            </Text>
+          </View>
+
+          <View style={styles.alignedRow}>
+            <Text style={[styles.rowLabel, { color: theme.textSecondary }]}>
+              Ankunftszeit und Datum:
+            </Text>
+            <Text style={[styles.rowValue, { color: theme.text }]}>
+              {formatDateTimeRow(item.arrivalDate, item.arrivalTime)}
+            </Text>
+          </View>
+
+          <View style={styles.alignedRow}>
+            <Text style={[styles.rowLabel, { color: theme.textSecondary }]}>
+              Abflugszeit und Datum:
+            </Text>
+            <Text style={[styles.rowValue, { color: theme.text }]}>
+              {formatDateTimeRow(item.departureDate, item.departureTime)}
+            </Text>
+          </View>
         </View>
 
-        <View
-          style={[
-            styles.diffBanner,
-            { backgroundColor: theme.accentSoft },
-          ]}
-        >
+        <View style={[styles.diffBanner, { backgroundColor: theme.accentSoft }]}>
           <Text style={[styles.diffBannerLabel, { color: theme.accent }]}>
-            8) Differenz (6 − 5):
+            Differenz:
           </Text>
           <Text style={[styles.diffBannerValue, { color: theme.accent }]}>
             {diffInfo.label}
           </Text>
         </View>
 
-        {(item.routeInfo || item.aircraftInfo || item.seatInfo || item.extraNotes) ? (
-          <Text
-            numberOfLines={2}
-            style={[styles.extraPreview, { color: theme.textSecondary }]}
-          >
-            4) Zusatz:{' '}
-            {[item.routeInfo, item.aircraftInfo, item.seatInfo, item.extraNotes]
-              .filter(Boolean)
-              .join(' • ')}
-          </Text>
+        {Array.isArray(item.extraFields) && item.extraFields.length > 0 ? (
+          <View style={styles.extraListPreview}>
+            {item.extraFields.map((ex) => (
+              <Text
+                key={ex.id}
+                numberOfLines={1}
+                style={[styles.extraPreview, { color: theme.textSecondary }]}
+              >
+                {ex.label ? `${ex.label}: ` : ''}
+                {ex.value}
+              </Text>
+            ))}
+          </View>
         ) : null}
       </TouchableOpacity>
     );
@@ -426,10 +505,9 @@ export default function App() {
       >
         <StatusBar barStyle="light-content" backgroundColor={theme.headerBg} />
 
-        {/* HEADER */}
         <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
           <View>
-            <Text style={styles.headerTag}>FLUGDATENBANK v2</Text>
+            <Text style={styles.headerTag}>FLUGDATENBANK</Text>
             <Text style={[styles.headerTitle, { color: theme.headerText }]}>
               Flugdatenbank
             </Text>
@@ -444,7 +522,6 @@ export default function App() {
           </TouchableOpacity>
         </View>
 
-        {/* SUCHE & ANZAHL */}
         <View style={styles.topBar}>
           <TextInput
             style={[
@@ -455,17 +532,16 @@ export default function App() {
                 borderColor: theme.border,
               },
             ]}
-            placeholder="Suchen (Datum, Airline, Flugnr., Zeit, Zusatz)..."
+            placeholder="Suchen..."
             placeholderTextColor={theme.textMuted}
             value={searchQuery}
             onChangeText={setSearchQuery}
           />
           <Text style={[styles.countText, { color: theme.textSecondary }]}>
-            Einträge gesamt: {filteredFlights.length}
+            Einträge: {filteredFlights.length}
           </Text>
         </View>
 
-        {/* LISTE */}
         {isLoading ? (
           <View style={styles.centerBox}>
             <Text style={{ color: theme.textSecondary }}>Lade Daten...</Text>
@@ -479,17 +555,16 @@ export default function App() {
             ListEmptyComponent={
               <View style={styles.centerBox}>
                 <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                  Noch keine Einträge vorhanden
+                  Keine Einträge vorhanden
                 </Text>
                 <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
-                  Tippe unten rechts auf „+“, um einen neuen Datensatz anzulegen.
+                  Tippe unten rechts auf „+“, um einen Eintrag anzulegen.
                 </Text>
               </View>
             }
           />
         )}
 
-        {/* FAB */}
         <TouchableOpacity
           onPress={openNewForm}
           activeOpacity={0.85}
@@ -499,7 +574,7 @@ export default function App() {
         </TouchableOpacity>
 
         {/* ======================================================
-            MODAL: EINGABEFELDER (1 BIS 8)
+            MODAL: EINGABEFELDER
         ====================================================== */}
         <Modal
           visible={formModalVisible}
@@ -529,9 +604,8 @@ export default function App() {
               </View>
 
               <ScrollView showsVerticalScrollIndicator={false}>
-                {/* 1) Datum */}
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
-                  1) Datum
+                  Datum
                 </Text>
                 <TextInput
                   style={[
@@ -542,15 +616,16 @@ export default function App() {
                       borderColor: theme.border,
                     },
                   ]}
-                  placeholder="z.B. 15.05.2025"
+                  placeholder="DD.MM.JJJJ"
                   placeholderTextColor={theme.textMuted}
-                  value={flightDate}
-                  onChangeText={setFlightDate}
+                  keyboardType="numeric"
+                  maxLength={10}
+                  value={formatDateField(flightDate)}
+                  onChangeText={(t) => setFlightDate(sanitizeDateDigits(t))}
                 />
 
-                {/* 2) Airline */}
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
-                  2) Airline
+                  Airline
                 </Text>
                 <TextInput
                   style={[
@@ -561,15 +636,14 @@ export default function App() {
                       borderColor: theme.border,
                     },
                   ]}
-                  placeholder="z.B. Lufthansa"
+                  placeholder="Airline"
                   placeholderTextColor={theme.textMuted}
                   value={airline}
                   onChangeText={setAirline}
                 />
 
-                {/* 3) Flugnummer */}
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
-                  3) Flugnummer
+                  Flugnummer
                 </Text>
                 <TextInput
                   style={[
@@ -580,31 +654,16 @@ export default function App() {
                       borderColor: theme.border,
                     },
                   ]}
-                  placeholder="z.B. LH400"
+                  placeholder="Flugnummer"
                   placeholderTextColor={theme.textMuted}
                   autoCapitalize="characters"
                   value={flightNumber}
                   onChangeText={setFlightNumber}
                 />
 
-                {/* 4) Zusatzinfofelder */}
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
-                  4) Zusatzinfofelder
+                  Empfang der E-Mail mit Datum und Uhrzeit
                 </Text>
-                <TextInput
-                  style={[
-                    styles.input,
-                    {
-                      backgroundColor: theme.inputBg,
-                      color: theme.text,
-                      borderColor: theme.border,
-                    },
-                  ]}
-                  placeholder="Zusatzinfo A: Route / Flughäfen (z.B. FRA -> JFK)"
-                  placeholderTextColor={theme.textMuted}
-                  value={routeInfo}
-                  onChangeText={setRouteInfo}
-                />
                 <View style={styles.twoCol}>
                   <TextInput
                     style={[
@@ -616,10 +675,12 @@ export default function App() {
                         borderColor: theme.border,
                       },
                     ]}
-                    placeholder="Zusatzinfo B: Flugzeug"
+                    placeholder="DD.MM.JJJJ"
                     placeholderTextColor={theme.textMuted}
-                    value={aircraftInfo}
-                    onChangeText={setAircraftInfo}
+                    keyboardType="numeric"
+                    maxLength={10}
+                    value={formatDateField(emailDate)}
+                    onChangeText={(t) => setEmailDate(sanitizeDateDigits(t))}
                   />
                   <TextInput
                     style={[
@@ -631,90 +692,97 @@ export default function App() {
                         borderColor: theme.border,
                       },
                     ]}
-                    placeholder="Zusatzinfo C: Sitz / Gate"
+                    placeholder="HH:MM"
                     placeholderTextColor={theme.textMuted}
-                    value={seatInfo}
-                    onChangeText={setSeatInfo}
+                    keyboardType="numeric"
+                    maxLength={5}
+                    value={formatTimeField(emailTime)}
+                    onChangeText={(t) => setEmailTime(sanitizeTimeDigits(t))}
                   />
                 </View>
-                <TextInput
-                  style={[
-                    styles.input,
-                    styles.multiline,
-                    {
-                      backgroundColor: theme.inputBg,
-                      color: theme.text,
-                      borderColor: theme.border,
-                    },
-                  ]}
-                  placeholder="Zusatzinfo D: Freitext / Notizen..."
-                  placeholderTextColor={theme.textMuted}
-                  multiline
-                  numberOfLines={3}
-                  value={extraNotes}
-                  onChangeText={setExtraNotes}
-                />
 
-                {/* 5) Empfang der E-Mail mit Datum und Uhrzeit */}
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
-                  5) Empfang der E-Mail mit Datum und Uhrzeit (TT.MM.JJJJ HH:MM)
+                  Ankunftszeit und Datum
                 </Text>
-                <TextInput
-                  style={[
-                    styles.input,
-                    {
-                      backgroundColor: theme.inputBg,
-                      color: theme.text,
-                      borderColor: theme.border,
-                    },
-                  ]}
-                  placeholder="z.B. 14.05.2025 09:15"
-                  placeholderTextColor={theme.textMuted}
-                  value={emailReceivedAt}
-                  onChangeText={setEmailReceivedAt}
-                />
+                <View style={styles.twoCol}>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      styles.halfInput,
+                      {
+                        backgroundColor: theme.inputBg,
+                        color: theme.text,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                    placeholder="DD.MM.JJJJ"
+                    placeholderTextColor={theme.textMuted}
+                    keyboardType="numeric"
+                    maxLength={10}
+                    value={formatDateField(arrivalDate)}
+                    onChangeText={(t) => setArrivalDate(sanitizeDateDigits(t))}
+                  />
+                  <TextInput
+                    style={[
+                      styles.input,
+                      styles.halfInput,
+                      {
+                        backgroundColor: theme.inputBg,
+                        color: theme.text,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                    placeholder="HH:MM"
+                    placeholderTextColor={theme.textMuted}
+                    keyboardType="numeric"
+                    maxLength={5}
+                    value={formatTimeField(arrivalTime)}
+                    onChangeText={(t) => setArrivalTime(sanitizeTimeDigits(t))}
+                  />
+                </View>
 
-                {/* 6) Ankunftszeit und Datum */}
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
-                  6) Ankunftszeit und Datum (TT.MM.JJJJ HH:MM)
+                  Abflugszeit und Datum
                 </Text>
-                <TextInput
-                  style={[
-                    styles.input,
-                    {
-                      backgroundColor: theme.inputBg,
-                      color: theme.text,
-                      borderColor: theme.border,
-                    },
-                  ]}
-                  placeholder="z.B. 15.05.2025 18:45"
-                  placeholderTextColor={theme.textMuted}
-                  value={arrivalAt}
-                  onChangeText={setArrivalAt}
-                />
+                <View style={styles.twoCol}>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      styles.halfInput,
+                      {
+                        backgroundColor: theme.inputBg,
+                        color: theme.text,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                    placeholder="DD.MM.JJJJ"
+                    placeholderTextColor={theme.textMuted}
+                    keyboardType="numeric"
+                    maxLength={10}
+                    value={formatDateField(departureDate)}
+                    onChangeText={(t) => setDepartureDate(sanitizeDateDigits(t))}
+                  />
+                  <TextInput
+                    style={[
+                      styles.input,
+                      styles.halfInput,
+                      {
+                        backgroundColor: theme.inputBg,
+                        color: theme.text,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                    placeholder="HH:MM"
+                    placeholderTextColor={theme.textMuted}
+                    keyboardType="numeric"
+                    maxLength={5}
+                    value={formatTimeField(departureTime)}
+                    onChangeText={(t) => setDepartureTime(sanitizeTimeDigits(t))}
+                  />
+                </View>
 
-                {/* 7) Abflugszeit und Datum */}
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
-                  7) Abflugszeit und Datum (TT.MM.JJJJ HH:MM)
-                </Text>
-                <TextInput
-                  style={[
-                    styles.input,
-                    {
-                      backgroundColor: theme.inputBg,
-                      color: theme.text,
-                      borderColor: theme.border,
-                    },
-                  ]}
-                  placeholder="z.B. 15.05.2025 10:10"
-                  placeholderTextColor={theme.textMuted}
-                  value={departureAt}
-                  onChangeText={setDepartureAt}
-                />
-
-                {/* 8) Differenz der Stunden und Minuten zwischen Punkt 6 und Punkt 5 */}
-                <Text style={[styles.label, { color: theme.textSecondary }]}>
-                  8) Differenz Stunden & Minuten zwischen 6) und 5)
+                  Differenz Stunden und Minuten zwischen Ankunft und E-Mail-Empfang
                 </Text>
                 <View
                   style={[
@@ -728,12 +796,75 @@ export default function App() {
                   <Text style={[styles.calcValue, { color: theme.accent }]}>
                     {liveDiff.label}
                   </Text>
-                  <Text style={[styles.calcHint, { color: theme.textSecondary }]}>
-                    {liveDiff.valid
-                      ? 'Automatisch berechnet: Punkt 6 (Ankunft) minus Punkt 5 (E-Mail-Empfang)'
-                      : 'Format TT.MM.JJJJ HH:MM bei 5) und 6) eingeben, um die Differenz zu berechnen'}
-                  </Text>
                 </View>
+
+                <View style={styles.extraHeaderRow}>
+                  <Text
+                    style={[
+                      styles.label,
+                      { color: theme.textSecondary, marginTop: 0, marginBottom: 0 },
+                    ]}
+                  >
+                    Zusatzinfofelder
+                  </Text>
+                  <TouchableOpacity
+                    onPress={addExtraField}
+                    style={[styles.addExtraBtn, { backgroundColor: theme.primarySoft }]}
+                  >
+                    <Text style={[styles.addExtraBtnText, { color: theme.primary }]}>
+                      + Feld hinzufügen
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {extraFields.map((field) => (
+                  <View
+                    key={field.id}
+                    style={[
+                      styles.extraRowCard,
+                      { backgroundColor: theme.inputBg, borderColor: theme.border },
+                    ]}
+                  >
+                    <View style={styles.extraTopRow}>
+                      <TextInput
+                        style={[
+                          styles.input,
+                          styles.extraLabelInput,
+                          {
+                            backgroundColor: theme.card,
+                            color: theme.text,
+                            borderColor: theme.border,
+                          },
+                        ]}
+                        placeholder="Bezeichnung"
+                        placeholderTextColor={theme.textMuted}
+                        value={field.label}
+                        onChangeText={(t) => updateExtraField(field.id, 'label', t)}
+                      />
+                      <TouchableOpacity
+                        onPress={() => removeExtraField(field.id)}
+                        style={[styles.removeBtn, { backgroundColor: theme.danger }]}
+                      >
+                        <Text style={styles.removeBtnText}>✕</Text>
+                      </TouchableOpacity>
+                    </View>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: theme.card,
+                          color: theme.text,
+                          borderColor: theme.border,
+                          marginBottom: 0,
+                        },
+                      ]}
+                      placeholder="Inhalt"
+                      placeholderTextColor={theme.textMuted}
+                      value={field.value}
+                      onChangeText={(t) => updateExtraField(field.id, 'value', t)}
+                    />
+                  </View>
+                ))}
 
                 <TouchableOpacity
                   onPress={handleSave}
@@ -767,7 +898,10 @@ export default function App() {
               >
                 <View style={styles.modalHead}>
                   <Text style={[styles.modalTitle, { color: theme.primary }]}>
-                    {selectedFlight.flightNumber || 'Eintrag'}
+                    {formatAirlineAndFlight(
+                      selectedFlight.airline,
+                      selectedFlight.flightNumber
+                    )}
                   </Text>
                   <TouchableOpacity onPress={() => setDetailModalVisible(false)}>
                     <Text style={[styles.cancelText, { color: theme.textSecondary }]}>
@@ -777,62 +911,103 @@ export default function App() {
                 </View>
 
                 <ScrollView showsVerticalScrollIndicator={false}>
-                  <Text style={[styles.detailItem, { color: theme.text }]}>
-                    <Text style={styles.bold}>1) Datum: </Text>
-                    {selectedFlight.flightDate || '—'}
-                  </Text>
-                  <Text style={[styles.detailItem, { color: theme.text }]}>
-                    <Text style={styles.bold}>2) Airline: </Text>
-                    {selectedFlight.airline || '—'}
-                  </Text>
-                  <Text style={[styles.detailItem, { color: theme.text }]}>
-                    <Text style={styles.bold}>3) Flugnummer: </Text>
-                    {selectedFlight.flightNumber || '—'}
-                  </Text>
-                  <Text style={[styles.detailItem, { color: theme.text }]}>
-                    <Text style={styles.bold}>4) Zusatzinfofelder:</Text>
-                  </Text>
-                  <View
-                    style={[
-                      styles.subBox,
-                      { backgroundColor: theme.inputBg, borderColor: theme.border },
-                    ]}
-                  >
-                    <Text style={[styles.subText, { color: theme.text }]}>
-                      Route: {selectedFlight.routeInfo || '—'}
+                  <View style={styles.detailRowAligned}>
+                    <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>
+                      Datum:
                     </Text>
-                    <Text style={[styles.subText, { color: theme.text }]}>
-                      Flugzeug: {selectedFlight.aircraftInfo || '—'}
-                    </Text>
-                    <Text style={[styles.subText, { color: theme.text }]}>
-                      Sitz / Gate: {selectedFlight.seatInfo || '—'}
-                    </Text>
-                    <Text style={[styles.subText, { color: theme.text }]}>
-                      Notizen: {selectedFlight.extraNotes || '—'}
+                    <Text style={[styles.detailVal, { color: theme.text }]}>
+                      {displayDate(selectedFlight.flightDate)}
                     </Text>
                   </View>
 
-                  <Text style={[styles.detailItem, { color: theme.text }]}>
-                    <Text style={styles.bold}>5) E-Mail-Empfang: </Text>
-                    {selectedFlight.emailReceivedAt || '—'}
-                  </Text>
-                  <Text style={[styles.detailItem, { color: theme.text }]}>
-                    <Text style={styles.bold}>6) Ankunft: </Text>
-                    {selectedFlight.arrivalAt || '—'}
-                  </Text>
-                  <Text style={[styles.detailItem, { color: theme.text }]}>
-                    <Text style={styles.bold}>7) Abflug: </Text>
-                    {selectedFlight.departureAt || '—'}
-                  </Text>
-                  <Text style={[styles.detailItem, { color: theme.accent }]}>
-                    <Text style={styles.bold}>8) Differenz (6 − 5): </Text>
-                    {
-                      calculateDiffArrivalMinusEmail(
-                        selectedFlight.emailReceivedAt,
-                        selectedFlight.arrivalAt
-                      ).label
-                    }
-                  </Text>
+                  <View style={styles.detailRowAligned}>
+                    <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>
+                      Airline und Flugnummer:
+                    </Text>
+                    <Text style={[styles.detailVal, { color: theme.text }]}>
+                      {formatAirlineAndFlight(
+                        selectedFlight.airline,
+                        selectedFlight.flightNumber
+                      )}
+                    </Text>
+                  </View>
+
+                  <View style={styles.detailRowAligned}>
+                    <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>
+                      Empfang der E-Mail:
+                    </Text>
+                    <Text style={[styles.detailVal, { color: theme.text }]}>
+                      {formatDateTimeRow(
+                        selectedFlight.emailDate,
+                        selectedFlight.emailTime
+                      )}
+                    </Text>
+                  </View>
+
+                  <View style={styles.detailRowAligned}>
+                    <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>
+                      Ankunftszeit und Datum:
+                    </Text>
+                    <Text style={[styles.detailVal, { color: theme.text }]}>
+                      {formatDateTimeRow(
+                        selectedFlight.arrivalDate,
+                        selectedFlight.arrivalTime
+                      )}
+                    </Text>
+                  </View>
+
+                  <View style={styles.detailRowAligned}>
+                    <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>
+                      Abflugszeit und Datum:
+                    </Text>
+                    <Text style={[styles.detailVal, { color: theme.text }]}>
+                      {formatDateTimeRow(
+                        selectedFlight.departureDate,
+                        selectedFlight.departureTime
+                      )}
+                    </Text>
+                  </View>
+
+                  <View style={styles.detailRowAligned}>
+                    <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>
+                      Differenz:
+                    </Text>
+                    <Text style={[styles.detailValBold, { color: theme.accent }]}>
+                      {
+                        calculateDiffArrivalMinusEmail(
+                          selectedFlight.emailDate,
+                          selectedFlight.emailTime,
+                          selectedFlight.arrivalDate,
+                          selectedFlight.arrivalTime
+                        ).label
+                      }
+                    </Text>
+                  </View>
+
+                  {Array.isArray(selectedFlight.extraFields) &&
+                  selectedFlight.extraFields.length > 0 ? (
+                    <View
+                      style={[
+                        styles.subBox,
+                        { backgroundColor: theme.inputBg, borderColor: theme.border },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.subText, styles.bold, { color: theme.text }]}
+                      >
+                        Zusatzinfofelder
+                      </Text>
+                      {selectedFlight.extraFields.map((ex) => (
+                        <Text
+                          key={ex.id}
+                          style={[styles.subText, { color: theme.text }]}
+                        >
+                          {ex.label ? `${ex.label}: ` : ''}
+                          {ex.value}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : null}
                 </ScrollView>
 
                 <View style={styles.detailBtns}>
@@ -882,7 +1057,6 @@ export default function App() {
               </View>
 
               <ScrollView showsVerticalScrollIndicator={false}>
-                {/* DARK / LIGHT MODE */}
                 <View
                   style={[
                     styles.box,
@@ -895,10 +1069,10 @@ export default function App() {
                   <View style={styles.switchRow}>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.switchLabel, { color: theme.text }]}>
-                        Dunkelmodus (Dark Mode)
+                        Dunkelmodus
                       </Text>
                       <Text style={{ fontSize: 12, color: theme.textSecondary }}>
-                        {isDarkMode ? 'Dunkelmodus aktiv' : 'Hellmodus aktiv (Standard)'}
+                        {isDarkMode ? 'Aktiviert' : 'Deaktiviert'}
                       </Text>
                     </View>
                     <Switch
@@ -910,7 +1084,6 @@ export default function App() {
                   </View>
                 </View>
 
-                {/* BENUTZERHANDBUCH */}
                 <View
                   style={[
                     styles.box,
@@ -918,29 +1091,25 @@ export default function App() {
                   ]}
                 >
                   <Text style={[styles.boxTitle, { color: theme.primary }]}>
-                    📖 BENUTZERHANDBUCH
+                    BENUTZERHANDBUCH
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    • <Text style={styles.bold}>Neuer Eintrag:</Text> Tippe auf „+“ und
-                    fülle die Felder 1 bis 7 aus.
+                    • Datum einfach als Ziffernfolge eingeben – es erscheint direkt im Feld als DD.MM.JJJJ.
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    • <Text style={styles.bold}>Datums-/Zeitformat:</Text> Nutze für
-                    Punkte 5, 6 und 7 das Format TT.MM.JJJJ HH:MM (z. B. 15.05.2025
-                    14:30).
+                    • Uhrzeit einfach als Ziffernfolge eingeben – sie erscheint direkt im Feld als HH:MM.
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    • <Text style={styles.bold}>Feld 8 (Differenz):</Text> Berechnet
-                    automatisch Stunden und Minuten zwischen Punkt 6 (Ankunft) und
-                    Punkt 5 (E-Mail-Empfang).
+                    • Datum und Uhrzeiten werden auf gespeicherten Flügen bündig auf einer Reihe dargestellt.
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    • <Text style={styles.bold}>Speicherung:</Text> Alle Daten und der
-                    Hell-/Dunkelmodus bleiben lokal via AsyncStorage erhalten.
+                    • Zusatzinfofelder können am Ende des Formulars optional über „+ Feld hinzufügen“ ergänzt werden.
+                  </Text>
+                  <Text style={[styles.guideText, { color: theme.textSecondary }]}>
+                    • Alle Daten bleiben lokal über AsyncStorage gespeichert.
                   </Text>
                 </View>
 
-                {/* ENTWICKLERINFORMATIONEN */}
                 <View
                   style={[
                     styles.box,
@@ -948,7 +1117,7 @@ export default function App() {
                   ]}
                 >
                   <Text style={[styles.boxTitle, { color: theme.primary }]}>
-                    👨‍💻 ENTWICKLERINFORMATIONEN
+                    ENTWICKLERINFORMATIONEN
                   </Text>
                   <Text style={[styles.devText, { color: theme.text }]}>
                     Entwickler: Özgür Cetin
@@ -1019,18 +1188,34 @@ const styles = StyleSheet.create({
   cardTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    gap: 8,
   },
-  cardAirline: { fontSize: 13, fontWeight: '600' },
-  cardFlightNo: { fontSize: 18, fontWeight: '800', marginTop: 2 },
+  cardAirlineFlight: { fontSize: 18, fontWeight: '800', flex: 1 },
   datePill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },
   datePillText: { fontSize: 12, fontWeight: '700' },
   divider: { borderBottomWidth: 1, marginVertical: 10 },
-  metaBlock: { gap: 4 },
-  metaLine: { fontSize: 13 },
+  metaBlock: { gap: 6 },
+  alignedRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+  },
+  rowLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  rowValue: {
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
   bold: { fontWeight: '700' },
   diffBanner: {
-    marginTop: 10,
+    marginTop: 12,
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 10,
@@ -1040,7 +1225,8 @@ const styles = StyleSheet.create({
   },
   diffBannerLabel: { fontSize: 12, fontWeight: '700' },
   diffBannerValue: { fontSize: 14, fontWeight: '800' },
-  extraPreview: { fontSize: 12, marginTop: 8 },
+  extraListPreview: { marginTop: 8, gap: 2 },
+  extraPreview: { fontSize: 12 },
   fab: {
     position: 'absolute',
     right: 20,
@@ -1081,10 +1267,10 @@ const styles = StyleSheet.create({
   modalTitle: { fontSize: 20, fontWeight: '800' },
   cancelText: { fontSize: 15, fontWeight: '700' },
   label: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
-    marginTop: 12,
-    marginBottom: 5,
+    marginTop: 14,
+    marginBottom: 6,
   },
   input: {
     height: 44,
@@ -1096,7 +1282,6 @@ const styles = StyleSheet.create({
   },
   twoCol: { flexDirection: 'row', gap: 8 },
   halfInput: { flex: 1 },
-  multiline: { height: 74, paddingTop: 10, textAlignVertical: 'top' },
   calcBox: {
     borderWidth: 1,
     borderRadius: 12,
@@ -1104,7 +1289,40 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   calcValue: { fontSize: 18, fontWeight: '800' },
-  calcHint: { fontSize: 12, marginTop: 4 },
+  extraHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 18,
+    marginBottom: 8,
+  },
+  addExtraBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  addExtraBtnText: { fontSize: 12, fontWeight: '700' },
+  extraRowCard: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 8,
+  },
+  extraTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  extraLabelInput: { flex: 1, marginBottom: 0 },
+  removeBtn: {
+    width: 36,
+    height: 44,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  removeBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
   saveBtn: {
     height: 48,
     borderRadius: 12,
@@ -1126,11 +1344,35 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: 20,
   },
-  detailItem: { fontSize: 14, marginBottom: 8 },
+  detailRowAligned: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 8,
+  },
+  detailLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  detailVal: {
+    fontSize: 14,
+    fontWeight: '600',
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
+  detailValBold: {
+    fontSize: 14,
+    fontWeight: '800',
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
   subBox: {
     borderWidth: 1,
     borderRadius: 10,
     padding: 10,
+    marginTop: 4,
     marginBottom: 10,
     gap: 4,
   },
