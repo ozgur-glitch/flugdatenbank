@@ -18,8 +18,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 const STORAGE_KEYS = {
-  FLIGHTS: '@flugdatenbank_v7_flights',
-  THEME: '@flugdatenbank_v7_theme',
+  FLIGHTS: '@flugdatenbank_v8_flights',
+  THEME: '@flugdatenbank_v8_theme',
 };
 
 const THEMES = {
@@ -139,6 +139,36 @@ function buildDateTime(dateDigits, timeDigits) {
   return dt;
 }
 
+// Zeitstempel für absteigende Sortierung (aktuellstes Datum zuerst)
+function getEntrySortTimestamp(item) {
+  const d = sanitizeDateDigits(
+    item.flightDate || item.departureDate || item.arrivalDate || item.emailDate
+  );
+  if (d.length === 8) {
+    const day = parseInt(d.slice(0, 2), 10);
+    const month = parseInt(d.slice(2, 4), 10) - 1;
+    const year = parseInt(d.slice(4, 8), 10);
+    const t = sanitizeTimeDigits(
+      item.departureTime || item.arrivalTime || item.emailTime || '0000'
+    );
+    const hour = t.length === 4 ? parseInt(t.slice(0, 2), 10) : 0;
+    const minute = t.length === 4 ? parseInt(t.slice(2, 4), 10) : 0;
+    const dt = new Date(year, month, day, hour, minute, 0, 0);
+    if (!Number.isNaN(dt.getTime())) {
+      return dt.getTime();
+    }
+  }
+  return Number(item.id) || 0;
+}
+
+function sortFlightsDescending(list) {
+  return [...list].sort((a, b) => {
+    const diff = getEntrySortTimestamp(b) - getEntrySortTimestamp(a);
+    if (diff !== 0) return diff;
+    return (Number(b.id) || 0) - (Number(a.id) || 0);
+  });
+}
+
 function calculateDiffArrivalMinusEmail(
   emailDateDigits,
   emailTimeDigits,
@@ -232,7 +262,7 @@ export default function App() {
         }
         const savedFlights = await AsyncStorage.getItem(STORAGE_KEYS.FLIGHTS);
         if (savedFlights !== null) {
-          setFlights(JSON.parse(savedFlights));
+          setFlights(sortFlightsDescending(JSON.parse(savedFlights)));
         } else {
           setFlights([]);
         }
@@ -255,9 +285,10 @@ export default function App() {
   };
 
   const persistFlights = async (nextList) => {
-    setFlights(nextList);
+    const sorted = sortFlightsDescending(nextList);
+    setFlights(sorted);
     try {
-      await AsyncStorage.setItem(STORAGE_KEYS.FLIGHTS, JSON.stringify(nextList));
+      await AsyncStorage.setItem(STORAGE_KEYS.FLIGHTS, JSON.stringify(sorted));
     } catch (e) {
       Alert.alert('Speicherfehler', 'Daten konnten nicht gespeichert werden.');
     }
@@ -368,7 +399,6 @@ export default function App() {
     resetForm();
   };
 
-  // Handler für 8-stelliges Datum mit automatischem Loop zum nächsten Feld
   const handleDateChange = (rawText, setter, nextRef) => {
     const clean = sanitizeDateDigits(rawText);
     setter(clean);
@@ -377,18 +407,12 @@ export default function App() {
     }
   };
 
-  // Handler für 4-stellige Uhrzeit mit automatischem Loop zum nächsten Feld
   const handleTimeChange = (rawText, setter, nextRef) => {
     const clean = sanitizeTimeDigits(rawText);
     setter(clean);
     if (clean.length === 4 && nextRef?.current) {
       nextRef.current.focus();
     }
-  };
-
-  // Bei Abflugszeit Enter/OK: direkt speichern
-  const handleDepartureTimeSubmit = () => {
-    handleSave();
   };
 
   const handleDelete = (id) => {
@@ -425,9 +449,10 @@ export default function App() {
   };
 
   const filteredFlights = useMemo(() => {
+    const sorted = sortFlightsDescending(flights);
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return flights;
-    return flights.filter((f) => {
+    if (!q) return sorted;
+    return sorted.filter((f) => {
       const extrasText = (f.extraFields || [])
         .map((x) => `${x.label} ${x.value}`)
         .join(' ');
@@ -544,9 +569,12 @@ export default function App() {
       >
         <StatusBar barStyle="light-content" backgroundColor={theme.headerBg} />
 
+        {/* HEADER: Einmaliger App-Name mit passendem Icon */}
         <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
-          <View>
-            <Text style={styles.headerTag}>FLUGDATENBANK</Text>
+          <View style={styles.brandRow}>
+            <View style={styles.appIconBadge}>
+              <Text style={styles.appIconText}>✈️</Text>
+            </View>
             <Text style={[styles.headerTitle, { color: theme.headerText }]}>
               Flugdatenbank
             </Text>
@@ -561,21 +589,46 @@ export default function App() {
           </TouchableOpacity>
         </View>
 
+        {/* SUCHLEISTE MIT EINFACHER LÖSCHFUNKTION */}
         <View style={styles.topBar}>
-          <TextInput
+          <View
             style={[
-              styles.searchInput,
+              styles.searchWrapper,
               {
                 backgroundColor: theme.card,
-                color: theme.text,
                 borderColor: theme.border,
               },
             ]}
-            placeholder="Suchen..."
-            placeholderTextColor={theme.textMuted}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-          />
+          >
+            <Text style={[styles.searchIcon, { color: theme.textMuted }]}>
+              🔍
+            </Text>
+            <TextInput
+              style={[styles.searchInput, { color: theme.text }]}
+              placeholder="Suchen..."
+              placeholderTextColor={theme.textMuted}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              returnKeyType="search"
+            />
+            {searchQuery.length > 0 ? (
+              <TouchableOpacity
+                onPress={() => setSearchQuery('')}
+                style={[
+                  styles.clearSearchBtn,
+                  { backgroundColor: theme.primarySoft },
+                ]}
+                accessibilityLabel="Suchfeld leeren"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text
+                  style={[styles.clearSearchText, { color: theme.primary }]}
+                >
+                  ✕
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
           <Text style={[styles.countText, { color: theme.textSecondary }]}>
             Einträge: {filteredFlights.length}
           </Text>
@@ -591,6 +644,7 @@ export default function App() {
             keyExtractor={(item) => item.id}
             renderItem={renderItem}
             contentContainerStyle={styles.listContent}
+            keyboardShouldPersistTaps="handled"
             ListEmptyComponent={
               <View style={styles.centerBox}>
                 <Text style={[styles.emptyTitle, { color: theme.text }]}>
@@ -887,7 +941,7 @@ export default function App() {
                           `${extraFields[0].id}_label`
                         ]?.focus();
                       } else {
-                        handleDepartureTimeSubmit();
+                        handleSave();
                       }
                     }}
                   />
@@ -1238,16 +1292,16 @@ export default function App() {
                     BENUTZERHANDBUCH
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    • Nach 8 Ziffern Datum oder 4 Ziffern Uhrzeit erfolgt automatisch der Sprung ins nächste Feld.
+                    • Einträge werden automatisch absteigend sortiert (neuester Eintrag ganz oben).
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    • Mit Enter/OK springt der Fokus ebenfalls zum nächsten Feld; bei der Abflugszeit wird der Flug direkt gespeichert.
+                    • Über das „✕“ rechts im Suchfeld lässt sich die Suche sofort leeren.
+                  </Text>
+                  <Text style={[styles.guideText, { color: theme.textSecondary }]}>
+                    • Nach 8 Ziffern Datum oder 4 Ziffern Uhrzeit erfolgt automatisch der Sprung ins nächste Feld; bei der Abflugszeit wird mit Enter direkt gespeichert.
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
                     • Zusatzinfofelder können am Ende des Formulars optional über „+ Feld hinzufügen“ ergänzt werden.
-                  </Text>
-                  <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    • Alle Daten bleiben lokal über AsyncStorage gespeichert.
                   </Text>
                 </View>
 
@@ -1294,13 +1348,26 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  headerTag: {
-    color: '#38BDF8',
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.2,
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
-  headerTitle: { fontSize: 24, fontWeight: '800', marginTop: 2 },
+  appIconBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#0284C7',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  appIconText: {
+    fontSize: 20,
+  },
+  headerTitle: {
+    fontSize: 23,
+    fontWeight: '800',
+  },
   gearBtn: {
     width: 42,
     height: 42,
@@ -1311,12 +1378,35 @@ const styles = StyleSheet.create({
   },
   gearIcon: { fontSize: 20 },
   topBar: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
-  searchInput: {
-    height: 44,
+  searchWrapper: {
+    height: 46,
     borderRadius: 12,
     borderWidth: 1,
-    paddingHorizontal: 14,
+    paddingLeft: 12,
+    paddingRight: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  searchIcon: {
+    fontSize: 15,
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    height: '100%',
     fontSize: 14,
+  },
+  clearSearchBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginLeft: 6,
+  },
+  clearSearchText: {
+    fontSize: 13,
+    fontWeight: '800',
   },
   countText: { fontSize: 12, fontWeight: '600', marginTop: 8 },
   listContent: { padding: 16, paddingBottom: 100 },
