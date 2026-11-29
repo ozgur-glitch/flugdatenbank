@@ -27,8 +27,8 @@ if (
 }
 
 const STORAGE_KEYS = {
-  FLIGHTS: '@flugdatenbank_v11_flights',
-  THEME: '@flugdatenbank_v11_theme',
+  FLIGHTS: '@flugdatenbank_v12_flights',
+  THEME: '@flugdatenbank_v12_theme',
 };
 
 const THEMES = {
@@ -248,7 +248,7 @@ export default function App() {
   // 7) Abflugszeit und Datum
   const [departureDate, setDepartureDate] = useState('');
   const [departureTime, setDepartureTime] = useState('');
-  // 4) Optionale Zusatzinfofelder
+  // 4) Optionale Zusatzinfo
   const [extraFields, setExtraFields] = useState([]);
 
   const theme = isDarkMode ? THEMES.dark : THEMES.light;
@@ -573,12 +573,12 @@ export default function App() {
                 <Text
                   style={[styles.subText, styles.bold, { color: theme.text }]}
                 >
-                  Zusatzinfofelder
+                  Zusatzinfo
                 </Text>
                 {item.extraFields.map((ex) => (
                   <View key={ex.id} style={styles.alignedRow}>
                     <Text style={[styles.rowLabel, { color: theme.textSecondary }]}>
-                      {ex.label || 'Zusatz'}:
+                      {ex.label || 'Zusatzinfo'}:
                     </Text>
                     <Text style={[styles.rowValue, { color: theme.text }]}>
                       {ex.value || '—'}
@@ -1010,7 +1010,7 @@ export default function App() {
                       { color: theme.textSecondary, marginTop: 0, marginBottom: 0 },
                     ]}
                   >
-                    Zusatzinfofelder
+                    Zusatzinfo
                   </Text>
                   <TouchableOpacity
                     onPress={addExtraField}
@@ -1188,7 +1188,7 @@ export default function App() {
                     • Beim Berühren eines Eintrags klappen die restlichen Informationen auf.
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    • Zusatzinfofelder können am Ende des Formulars optional über „+ Feld hinzufügen“ ergänzt werden.
+                    • Zusatzinfo kann am Ende des Formulars optional über „+ Feld hinzufügen“ ergänzt werden.
                   </Text>
                 </View>
 
