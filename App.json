@@ -2,20 +2,31 @@
   "expo": {
     "name": "Flugdatenbank",
     "slug": "flugdatenbank",
-    "version": "1.0.3",
+    "owner": "ozgrcetn",
+    "version": "2.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
+    "platforms": [
+      "ios",
+      "android"
+    ],
     "splash": {
       "resizeMode": "contain",
       "backgroundColor": "#0B1F3A"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ozgrcetn.flugdatenbank"
     },
     "android": {
       "package": "com.ozgrcetn.flugdatenbank",
       "adaptiveIcon": {
         "backgroundColor": "#0B1F3A"
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "c1df93b6-414d-46bf-8b03-47434aea17da"
       }
     },
     "web": {
