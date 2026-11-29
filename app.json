@@ -3,14 +3,14 @@
     "name": "Flugdatenbank",
     "slug": "flugdatenbank",
     "owner": "ozgrcetn",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./icon.png",
     "userInterfaceStyle": "automatic",
     "splash": {
       "image": "./splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0A2540"
+      "backgroundColor": "#0B1F3A"
     },
     "assetBundlePatterns": [
       "**/*"
@@ -22,7 +22,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./icon.png",
-        "backgroundColor": "#0A2540"
+        "backgroundColor": "#0B1F3A"
       },
       "package": "com.ozgrcetn.flugdatenbank"
     },
