@@ -18,6 +18,9 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import * as XLSX from 'xlsx';
 
 if (
   Platform.OS === 'android' &&
@@ -27,8 +30,8 @@ if (
 }
 
 const STORAGE_KEYS = {
-  FLIGHTS: '@flugdatenbank_v13_flights',
-  THEME: '@flugdatenbank_v13_theme',
+  FLIGHTS: '@flugdatenbank_v14_flights',
+  THEME: '@flugdatenbank_v14_theme',
 };
 
 const THEMES = {
@@ -113,6 +116,19 @@ function formatAirlineAndFlight(airline, flightNumber) {
     .map((s) => (s || '').trim())
     .filter(Boolean);
   return parts.length > 0 ? parts.join(' ') : '—';
+}
+
+function formatExtraInfoForExport(extraFields) {
+  if (!Array.isArray(extraFields) || extraFields.length === 0) return '';
+  return extraFields
+    .map((ex) => {
+      const label = (ex.label || '').trim();
+      const val = (ex.value || '').trim();
+      if (label && val) return `${label}: ${val}`;
+      return label || val;
+    })
+    .filter(Boolean)
+    .join(' | ');
 }
 
 function buildDateTime(dateDigits, timeDigits) {
@@ -211,10 +227,56 @@ function calculateDiffArrivalMinusEmail(
   };
 }
 
+function buildWorkbookBase64(entries) {
+  const rows = entries.map((item) => {
+    const diffInfo = calculateDiffArrivalMinusEmail(
+      item.emailDate,
+      item.emailTime,
+      item.arrivalDate,
+      item.arrivalTime
+    );
+
+    return {
+      Datum: displayDate(item.flightDate),
+      Airline: item.airline || '',
+      Flugnummer: item.flightNumber || '',
+      'Empfang der E-Mail': formatDateTimeRow(item.emailDate, item.emailTime),
+      'Ankunftszeit und Datum': formatDateTimeRow(
+        item.arrivalDate,
+        item.arrivalTime
+      ),
+      'Abflugszeit und Datum': formatDateTimeRow(
+        item.departureDate,
+        item.departureTime
+      ),
+      'Differenz (HH:MM)': diffInfo.label,
+      Zusatzinfo: formatExtraInfoForExport(item.extraFields),
+    };
+  });
+
+  const worksheet = XLSX.utils.json_to_sheet(rows);
+  worksheet['!cols'] = [
+    { wch: 14 },
+    { wch: 20 },
+    { wch: 14 },
+    { wch: 22 },
+    { wch: 22 },
+    { wch: 22 },
+    { wch: 18 },
+    { wch: 32 },
+  ];
+
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Flüge');
+
+  return XLSX.write(workbook, { type: 'base64', bookType: 'xlsx' });
+}
+
 export default function App() {
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [flights, setFlights] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isExporting, setIsExporting] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedIds, setExpandedIds] = useState({});
 
@@ -265,7 +327,6 @@ export default function App() {
     [emailDate, emailTime, arrivalDate, arrivalTime]
   );
 
-  // Alle bisher gespeicherten Airlines (eindeutig & sortiert)
   const savedAirlines = useMemo(() => {
     const map = new Map();
     flights.forEach((f) => {
@@ -282,7 +343,6 @@ export default function App() {
     );
   }, [flights]);
 
-  // Gefilterte Autovervollständigungs-Vorschläge für Airline
   const airlineSuggestions = useMemo(() => {
     if (!isAirlineFocused || savedAirlines.length === 0) return [];
     const q = airline.trim().toLowerCase();
@@ -336,6 +396,69 @@ export default function App() {
       await AsyncStorage.setItem(STORAGE_KEYS.FLIGHTS, JSON.stringify(sorted));
     } catch (e) {
       Alert.alert('Speicherfehler', 'Daten konnten nicht gespeichert werden.');
+    }
+  };
+
+  const handleExportExcel = async () => {
+    const sorted = sortFlightsDescending(flights);
+    if (sorted.length === 0) {
+      Alert.alert('Hinweis', 'Es sind keine Einträge zum Exportieren vorhanden.');
+      return;
+    }
+
+    setIsExporting(true);
+    try {
+      const base64 = buildWorkbookBase64(sorted);
+      const stamp = new Date().toISOString().slice(0, 10);
+      const fileName = `Flugdatenbank_${stamp}.xlsx`;
+
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const byteCharacters = atob(base64);
+        const byteNumbers = new Array(byteCharacters.length);
+        for (let i = 0; i < byteCharacters.length; i++) {
+          byteNumbers[i] = byteCharacters.charCodeAt(i);
+        }
+        const byteArray = new Uint8Array(byteNumbers);
+        const blob = new Blob([byteArray], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        return;
+      }
+
+      const localUri = `${FileSystem.documentDirectory}${fileName}`;
+      await FileSystem.writeAsStringAsync(localUri, base64, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(localUri, {
+          mimeType:
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          dialogTitle: 'Excel-Tabelle speichern oder teilen',
+          UTI: 'org.openxmlformats.spreadsheetml.sheet',
+        });
+      } else {
+        Alert.alert(
+          'Lokal gespeichert',
+          `Die Excel-Datei wurde lokal gespeichert unter:\n${localUri}`
+        );
+      }
+    } catch (e) {
+      Alert.alert(
+        'Exportfehler',
+        'Die Excel-Tabelle konnte nicht erstellt oder gespeichert werden.'
+      );
+    } finally {
+      setIsExporting(false);
     }
   };
 
@@ -663,13 +786,23 @@ export default function App() {
             </Text>
           </View>
 
-          <TouchableOpacity
-            onPress={() => setSettingsModalVisible(true)}
-            style={styles.gearBtn}
-            accessibilityLabel="Einstellungen"
-          >
-            <Text style={styles.gearIcon}>⚙️</Text>
-          </TouchableOpacity>
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              onPress={handleExportExcel}
+              disabled={isExporting}
+              style={styles.gearBtn}
+              accessibilityLabel="Excel Export"
+            >
+              <Text style={styles.gearIcon}>{isExporting ? '⏳' : '📊'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setSettingsModalVisible(true)}
+              style={styles.gearBtn}
+              accessibilityLabel="Einstellungen"
+            >
+              <Text style={styles.gearIcon}>⚙️</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         <View style={styles.topBar}>
@@ -840,7 +973,6 @@ export default function App() {
                   }}
                 />
 
-                {/* Autovervollständigung für bereits gespeicherte Airlines */}
                 {airlineSuggestions.length > 0 ? (
                   <View
                     style={[
@@ -1206,7 +1338,7 @@ export default function App() {
         </Modal>
 
         {/* ======================================================
-            MODAL: EINSTELLUNGEN, HANDBUCH & ENTWICKLER
+            MODAL: EINSTELLUNGEN, EXPORT, HANDBUCH & ENTWICKLER
         ====================================================== */}
         <Modal
           visible={settingsModalVisible}
@@ -1233,6 +1365,34 @@ export default function App() {
               </View>
 
               <ScrollView showsVerticalScrollIndicator={false}>
+                <View
+                  style={[
+                    styles.box,
+                    { backgroundColor: theme.inputBg, borderColor: theme.border },
+                  ]}
+                >
+                  <Text style={[styles.boxTitle, { color: theme.primary }]}>
+                    EXCEL-EXPORT (.XLSX)
+                  </Text>
+                  <Text style={[styles.guideText, { color: theme.textSecondary }]}>
+                    Alle gespeicherten Einträge als moderne Excel-Tabelle erstellen, lokal speichern oder teilen.
+                  </Text>
+                  <TouchableOpacity
+                    onPress={handleExportExcel}
+                    disabled={isExporting}
+                    style={[
+                      styles.exportBtn,
+                      { backgroundColor: theme.accent },
+                    ]}
+                  >
+                    <Text style={styles.saveBtnText}>
+                      {isExporting
+                        ? 'Exportiere Excel...'
+                        : '📊 Als Excel (.xlsx) exportieren & speichern'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
                 <View
                   style={[
                     styles.box,
@@ -1270,13 +1430,13 @@ export default function App() {
                     BENUTZERHANDBUCH
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
+                    • Über den Excel-Export lassen sich alle Einträge als .xlsx-Datei lokal speichern oder teilen.
+                  </Text>
+                  <Text style={[styles.guideText, { color: theme.textSecondary }]}>
                     • Bereits gespeicherte Airlines erscheinen beim Tippen oder Fokussieren automatisch als Auswahlvorschlag.
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
                     • Die Differenz zwischen Ankunft und E-Mail-Empfang wird im Format HH:MM angezeigt.
-                  </Text>
-                  <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    • Unaufgeklappte Einträge zeigen Airline, Flugnummer, Datum und Differenz kompakt auf einer Zeile.
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
                     • Zusatzinfo kann am Ende des Formulars optional über „+ Feld hinzufügen“ ergänzt werden.
@@ -1345,6 +1505,11 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 23,
     fontWeight: '800',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   gearBtn: {
     width: 42,
@@ -1580,6 +1745,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   removeBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
+  exportBtn: {
+    height: 46,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 8,
+  },
   saveBtn: {
     height: 48,
     borderRadius: 12,
@@ -1588,7 +1760,7 @@ const styles = StyleSheet.create({
     marginTop: 20,
     marginBottom: 32,
   },
-  saveBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+  saveBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
   box: {
     borderWidth: 1,
     borderRadius: 12,
