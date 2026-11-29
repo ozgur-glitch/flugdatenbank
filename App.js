@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -18,8 +18,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 const STORAGE_KEYS = {
-  FLIGHTS: '@flugdatenbank_v6_flights',
-  THEME: '@flugdatenbank_v6_theme',
+  FLIGHTS: '@flugdatenbank_v7_flights',
+  THEME: '@flugdatenbank_v7_theme',
 };
 
 const THEMES = {
@@ -180,6 +180,18 @@ export default function App() {
   const [selectedFlight, setSelectedFlight] = useState(null);
   const [editingId, setEditingId] = useState(null);
 
+  // Refs für den Fokus-Loop durch alle Eingabefelder
+  const dateRef = useRef(null);
+  const airlineRef = useRef(null);
+  const flightNumberRef = useRef(null);
+  const emailDateRef = useRef(null);
+  const emailTimeRef = useRef(null);
+  const arrivalDateRef = useRef(null);
+  const arrivalTimeRef = useRef(null);
+  const departureDateRef = useRef(null);
+  const departureTimeRef = useRef(null);
+  const extraInputRefs = useRef({});
+
   // 1) Datum
   const [flightDate, setFlightDate] = useState('');
   // 2) Airline
@@ -268,6 +280,9 @@ export default function App() {
   const openNewForm = () => {
     resetForm();
     setFormModalVisible(true);
+    setTimeout(() => {
+      dateRef.current?.focus();
+    }, 150);
   };
 
   const openEditForm = (item) => {
@@ -287,10 +302,11 @@ export default function App() {
   };
 
   const addExtraField = () => {
-    setExtraFields((prev) => [
-      ...prev,
-      { id: `${Date.now()}_${prev.length}`, label: '', value: '' },
-    ]);
+    const newId = `${Date.now()}_${extraFields.length}`;
+    setExtraFields((prev) => [...prev, { id: newId, label: '', value: '' }]);
+    setTimeout(() => {
+      extraInputRefs.current[`${newId}_label`]?.focus();
+    }, 80);
   };
 
   const updateExtraField = (id, key, text) => {
@@ -350,6 +366,29 @@ export default function App() {
     await persistFlights(updated);
     setFormModalVisible(false);
     resetForm();
+  };
+
+  // Handler für 8-stelliges Datum mit automatischem Loop zum nächsten Feld
+  const handleDateChange = (rawText, setter, nextRef) => {
+    const clean = sanitizeDateDigits(rawText);
+    setter(clean);
+    if (clean.length === 8 && nextRef?.current) {
+      nextRef.current.focus();
+    }
+  };
+
+  // Handler für 4-stellige Uhrzeit mit automatischem Loop zum nächsten Feld
+  const handleTimeChange = (rawText, setter, nextRef) => {
+    const clean = sanitizeTimeDigits(rawText);
+    setter(clean);
+    if (clean.length === 4 && nextRef?.current) {
+      nextRef.current.focus();
+    }
+  };
+
+  // Bei Abflugszeit Enter/OK: direkt speichern
+  const handleDepartureTimeSubmit = () => {
+    handleSave();
   };
 
   const handleDelete = (id) => {
@@ -603,11 +642,16 @@ export default function App() {
                 </TouchableOpacity>
               </View>
 
-              <ScrollView showsVerticalScrollIndicator={false}>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                {/* 1) Datum */}
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
                   Datum
                 </Text>
                 <TextInput
+                  ref={dateRef}
                   style={[
                     styles.input,
                     {
@@ -619,15 +663,22 @@ export default function App() {
                   placeholder="DD.MM.JJJJ"
                   placeholderTextColor={theme.textMuted}
                   keyboardType="numeric"
+                  returnKeyType="next"
+                  blurOnSubmit={false}
                   maxLength={10}
                   value={formatDateField(flightDate)}
-                  onChangeText={(t) => setFlightDate(sanitizeDateDigits(t))}
+                  onChangeText={(t) =>
+                    handleDateChange(t, setFlightDate, airlineRef)
+                  }
+                  onSubmitEditing={() => airlineRef.current?.focus()}
                 />
 
+                {/* 2) Airline */}
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
                   Airline
                 </Text>
                 <TextInput
+                  ref={airlineRef}
                   style={[
                     styles.input,
                     {
@@ -638,14 +689,19 @@ export default function App() {
                   ]}
                   placeholder="Airline"
                   placeholderTextColor={theme.textMuted}
+                  returnKeyType="next"
+                  blurOnSubmit={false}
                   value={airline}
                   onChangeText={setAirline}
+                  onSubmitEditing={() => flightNumberRef.current?.focus()}
                 />
 
+                {/* 3) Flugnummer */}
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
                   Flugnummer
                 </Text>
                 <TextInput
+                  ref={flightNumberRef}
                   style={[
                     styles.input,
                     {
@@ -657,15 +713,20 @@ export default function App() {
                   placeholder="Flugnummer"
                   placeholderTextColor={theme.textMuted}
                   autoCapitalize="characters"
+                  returnKeyType="next"
+                  blurOnSubmit={false}
                   value={flightNumber}
                   onChangeText={setFlightNumber}
+                  onSubmitEditing={() => emailDateRef.current?.focus()}
                 />
 
+                {/* 5) Empfang der E-Mail mit Datum und Uhrzeit */}
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
                   Empfang der E-Mail mit Datum und Uhrzeit
                 </Text>
                 <View style={styles.twoCol}>
                   <TextInput
+                    ref={emailDateRef}
                     style={[
                       styles.input,
                       styles.halfInput,
@@ -678,11 +739,17 @@ export default function App() {
                     placeholder="DD.MM.JJJJ"
                     placeholderTextColor={theme.textMuted}
                     keyboardType="numeric"
+                    returnKeyType="next"
+                    blurOnSubmit={false}
                     maxLength={10}
                     value={formatDateField(emailDate)}
-                    onChangeText={(t) => setEmailDate(sanitizeDateDigits(t))}
+                    onChangeText={(t) =>
+                      handleDateChange(t, setEmailDate, emailTimeRef)
+                    }
+                    onSubmitEditing={() => emailTimeRef.current?.focus()}
                   />
                   <TextInput
+                    ref={emailTimeRef}
                     style={[
                       styles.input,
                       styles.halfInput,
@@ -695,17 +762,24 @@ export default function App() {
                     placeholder="HH:MM"
                     placeholderTextColor={theme.textMuted}
                     keyboardType="numeric"
+                    returnKeyType="next"
+                    blurOnSubmit={false}
                     maxLength={5}
                     value={formatTimeField(emailTime)}
-                    onChangeText={(t) => setEmailTime(sanitizeTimeDigits(t))}
+                    onChangeText={(t) =>
+                      handleTimeChange(t, setEmailTime, arrivalDateRef)
+                    }
+                    onSubmitEditing={() => arrivalDateRef.current?.focus()}
                   />
                 </View>
 
+                {/* 6) Ankunftszeit und Datum */}
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
                   Ankunftszeit und Datum
                 </Text>
                 <View style={styles.twoCol}>
                   <TextInput
+                    ref={arrivalDateRef}
                     style={[
                       styles.input,
                       styles.halfInput,
@@ -718,11 +792,17 @@ export default function App() {
                     placeholder="DD.MM.JJJJ"
                     placeholderTextColor={theme.textMuted}
                     keyboardType="numeric"
+                    returnKeyType="next"
+                    blurOnSubmit={false}
                     maxLength={10}
                     value={formatDateField(arrivalDate)}
-                    onChangeText={(t) => setArrivalDate(sanitizeDateDigits(t))}
+                    onChangeText={(t) =>
+                      handleDateChange(t, setArrivalDate, arrivalTimeRef)
+                    }
+                    onSubmitEditing={() => arrivalTimeRef.current?.focus()}
                   />
                   <TextInput
+                    ref={arrivalTimeRef}
                     style={[
                       styles.input,
                       styles.halfInput,
@@ -735,17 +815,24 @@ export default function App() {
                     placeholder="HH:MM"
                     placeholderTextColor={theme.textMuted}
                     keyboardType="numeric"
+                    returnKeyType="next"
+                    blurOnSubmit={false}
                     maxLength={5}
                     value={formatTimeField(arrivalTime)}
-                    onChangeText={(t) => setArrivalTime(sanitizeTimeDigits(t))}
+                    onChangeText={(t) =>
+                      handleTimeChange(t, setArrivalTime, departureDateRef)
+                    }
+                    onSubmitEditing={() => departureDateRef.current?.focus()}
                   />
                 </View>
 
+                {/* 7) Abflugszeit und Datum */}
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
                   Abflugszeit und Datum
                 </Text>
                 <View style={styles.twoCol}>
                   <TextInput
+                    ref={departureDateRef}
                     style={[
                       styles.input,
                       styles.halfInput,
@@ -758,11 +845,17 @@ export default function App() {
                     placeholder="DD.MM.JJJJ"
                     placeholderTextColor={theme.textMuted}
                     keyboardType="numeric"
+                    returnKeyType="next"
+                    blurOnSubmit={false}
                     maxLength={10}
                     value={formatDateField(departureDate)}
-                    onChangeText={(t) => setDepartureDate(sanitizeDateDigits(t))}
+                    onChangeText={(t) =>
+                      handleDateChange(t, setDepartureDate, departureTimeRef)
+                    }
+                    onSubmitEditing={() => departureTimeRef.current?.focus()}
                   />
                   <TextInput
+                    ref={departureTimeRef}
                     style={[
                       styles.input,
                       styles.halfInput,
@@ -775,12 +868,32 @@ export default function App() {
                     placeholder="HH:MM"
                     placeholderTextColor={theme.textMuted}
                     keyboardType="numeric"
+                    returnKeyType={extraFields.length > 0 ? 'next' : 'done'}
+                    blurOnSubmit={extraFields.length === 0}
                     maxLength={5}
                     value={formatTimeField(departureTime)}
-                    onChangeText={(t) => setDepartureTime(sanitizeTimeDigits(t))}
+                    onChangeText={(t) => {
+                      const clean = sanitizeTimeDigits(t);
+                      setDepartureTime(clean);
+                      if (clean.length === 4 && extraFields.length > 0) {
+                        extraInputRefs.current[
+                          `${extraFields[0].id}_label`
+                        ]?.focus();
+                      }
+                    }}
+                    onSubmitEditing={() => {
+                      if (extraFields.length > 0) {
+                        extraInputRefs.current[
+                          `${extraFields[0].id}_label`
+                        ]?.focus();
+                      } else {
+                        handleDepartureTimeSubmit();
+                      }
+                    }}
                   />
                 </View>
 
+                {/* 8) Differenz der Stunden und Minuten zwischen Punkt 6 und Punkt 5 */}
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
                   Differenz Stunden und Minuten zwischen Ankunft und E-Mail-Empfang
                 </Text>
@@ -798,6 +911,7 @@ export default function App() {
                   </Text>
                 </View>
 
+                {/* 4) Zusatzinfofelder ganz unten, optional hinzufügbar */}
                 <View style={styles.extraHeaderRow}>
                   <Text
                     style={[
@@ -817,54 +931,84 @@ export default function App() {
                   </TouchableOpacity>
                 </View>
 
-                {extraFields.map((field) => (
-                  <View
-                    key={field.id}
-                    style={[
-                      styles.extraRowCard,
-                      { backgroundColor: theme.inputBg, borderColor: theme.border },
-                    ]}
-                  >
-                    <View style={styles.extraTopRow}>
+                {extraFields.map((field, index) => {
+                  const isLastExtra = index === extraFields.length - 1;
+                  return (
+                    <View
+                      key={field.id}
+                      style={[
+                        styles.extraRowCard,
+                        { backgroundColor: theme.inputBg, borderColor: theme.border },
+                      ]}
+                    >
+                      <View style={styles.extraTopRow}>
+                        <TextInput
+                          ref={(el) => {
+                            extraInputRefs.current[`${field.id}_label`] = el;
+                          }}
+                          style={[
+                            styles.input,
+                            styles.extraLabelInput,
+                            {
+                              backgroundColor: theme.card,
+                              color: theme.text,
+                              borderColor: theme.border,
+                            },
+                          ]}
+                          placeholder="Bezeichnung"
+                          placeholderTextColor={theme.textMuted}
+                          returnKeyType="next"
+                          blurOnSubmit={false}
+                          value={field.label}
+                          onChangeText={(t) =>
+                            updateExtraField(field.id, 'label', t)
+                          }
+                          onSubmitEditing={() =>
+                            extraInputRefs.current[`${field.id}_value`]?.focus()
+                          }
+                        />
+                        <TouchableOpacity
+                          onPress={() => removeExtraField(field.id)}
+                          style={[styles.removeBtn, { backgroundColor: theme.danger }]}
+                        >
+                          <Text style={styles.removeBtnText}>✕</Text>
+                        </TouchableOpacity>
+                      </View>
                       <TextInput
+                        ref={(el) => {
+                          extraInputRefs.current[`${field.id}_value`] = el;
+                        }}
                         style={[
                           styles.input,
-                          styles.extraLabelInput,
                           {
                             backgroundColor: theme.card,
                             color: theme.text,
                             borderColor: theme.border,
+                            marginBottom: 0,
                           },
                         ]}
-                        placeholder="Bezeichnung"
+                        placeholder="Inhalt"
                         placeholderTextColor={theme.textMuted}
-                        value={field.label}
-                        onChangeText={(t) => updateExtraField(field.id, 'label', t)}
+                        returnKeyType={isLastExtra ? 'done' : 'next'}
+                        blurOnSubmit={isLastExtra}
+                        value={field.value}
+                        onChangeText={(t) =>
+                          updateExtraField(field.id, 'value', t)
+                        }
+                        onSubmitEditing={() => {
+                          if (!isLastExtra) {
+                            const nextField = extraFields[index + 1];
+                            extraInputRefs.current[
+                              `${nextField.id}_label`
+                            ]?.focus();
+                          } else {
+                            handleSave();
+                          }
+                        }}
                       />
-                      <TouchableOpacity
-                        onPress={() => removeExtraField(field.id)}
-                        style={[styles.removeBtn, { backgroundColor: theme.danger }]}
-                      >
-                        <Text style={styles.removeBtnText}>✕</Text>
-                      </TouchableOpacity>
                     </View>
-                    <TextInput
-                      style={[
-                        styles.input,
-                        {
-                          backgroundColor: theme.card,
-                          color: theme.text,
-                          borderColor: theme.border,
-                          marginBottom: 0,
-                        },
-                      ]}
-                      placeholder="Inhalt"
-                      placeholderTextColor={theme.textMuted}
-                      value={field.value}
-                      onChangeText={(t) => updateExtraField(field.id, 'value', t)}
-                    />
-                  </View>
-                ))}
+                  );
+                })}
 
                 <TouchableOpacity
                   onPress={handleSave}
@@ -1094,13 +1238,10 @@ export default function App() {
                     BENUTZERHANDBUCH
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    • Datum einfach als Ziffernfolge eingeben – es erscheint direkt im Feld als DD.MM.JJJJ.
+                    • Nach 8 Ziffern Datum oder 4 Ziffern Uhrzeit erfolgt automatisch der Sprung ins nächste Feld.
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    • Uhrzeit einfach als Ziffernfolge eingeben – sie erscheint direkt im Feld als HH:MM.
-                  </Text>
-                  <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    • Datum und Uhrzeiten werden auf gespeicherten Flügen bündig auf einer Reihe dargestellt.
+                    • Mit Enter/OK springt der Fokus ebenfalls zum nächsten Feld; bei der Abflugszeit wird der Flug direkt gespeichert.
                   </Text>
                   <Text style={[styles.guideText, { color: theme.textSecondary }]}>
                     • Zusatzinfofelder können am Ende des Formulars optional über „+ Feld hinzufügen“ ergänzt werden.
