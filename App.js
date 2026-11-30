@@ -40,12 +40,12 @@ const EXCEL_MIME_TYPE =
 const JSON_MIME_TYPE = 'application/json';
 
 const AIRLINE_LOGOS = {
-  // 4y.png -> 4Y
-  '4y': require('./4y.png'),
-  eurowings: require('./4y.png'),
-  'eurowings discover': require('./4y.png'),
-  discover: require('./4y.png'),
-  'discover airlines': require('./4y.png'),
+  // logo_4y.png -> 4Y (Dateiname beginnt mit Buchstaben wegen Android-Ressourcenregel)
+  '4y': require('./logo_4y.png'),
+  eurowings: require('./logo_4y.png'),
+  'eurowings discover': require('./logo_4y.png'),
+  discover: require('./logo_4y.png'),
+  'discover airlines': require('./logo_4y.png'),
 
   // dhl.png -> QY
   qy: require('./dhl.png'),
@@ -465,8 +465,8 @@ function createStoredZipBase64(files) {
     const lv = new DataView(localHeader.buffer);
     lv.setUint32(0, 0x04034b50, true);
     lv.setUint16(4, 20, true);
-    lv.setUint16(6, 0x0800, true); // UTF-8
-    lv.setUint16(8, 0, true); // STORE (no compression)
+    lv.setUint16(6, 0x0800, true);
+    lv.setUint16(8, 0, true);
     lv.setUint16(10, 0, true);
     lv.setUint16(12, 0x21, true);
     lv.setUint32(14, crc, true);
