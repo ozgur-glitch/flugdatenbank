@@ -15,6 +15,7 @@ import {
   StatusBar,
   LayoutAnimation,
   UIManager,
+  Image,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -37,6 +38,46 @@ const STORAGE_KEYS = {
 const EXCEL_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const JSON_MIME_TYPE = 'application/json';
+
+const AIRLINE_LOGOS = {
+  // ah.png
+  ah: require('./ah.png'),
+  'air algerie': require('./ah.png'),
+  'air algérie': require('./ah.png'),
+  // ac.png
+  ac: require('./ac.png'),
+  'air canada': require('./ac.png'),
+  // lh.png
+  lh: require('./lh.png'),
+  lufthansa: require('./lh.png'),
+  'deutsche lufthansa': require('./lh.png'),
+  // sq.png
+  sq: require('./sq.png'),
+  'singapore airlines': require('./sq.png'),
+  singapore: require('./sq.png'),
+};
+
+function getAirlineLogoSource(airlineName, flightNumber) {
+  const airlineLower = (airlineName || '').trim().toLowerCase();
+  if (airlineLower && AIRLINE_LOGOS[airlineLower]) {
+    return AIRLINE_LOGOS[airlineLower];
+  }
+
+  const combined = `${airlineName || ''} ${flightNumber || ''}`
+    .trim()
+    .toLowerCase();
+  if (!combined) return null;
+
+  const matchedKey = Object.keys(AIRLINE_LOGOS).find((key) => {
+    if (key.length <= 2) {
+      const tokenRegex = new RegExp(`(^|[^a-z0-9])${key}([^a-z0-9]|$)`, 'i');
+      return tokenRegex.test(combined);
+    }
+    return combined.includes(key);
+  });
+
+  return matchedKey ? AIRLINE_LOGOS[matchedKey] : null;
+}
 
 const THEMES = {
   light: {
@@ -447,7 +488,6 @@ function buildWorkbookBase64(entries) {
     'Zusatzinfo',
   ];
 
-  // Zusatzinfo-Spalte von 32 um die Hälfte (50%) auf 48 vergrößert
   const colWidths = [14, 20, 14, 22, 22, 22, 18, 48];
 
   const dataRows = entries.map((item) => {
@@ -484,12 +524,6 @@ function buildWorkbookBase64(entries) {
   headers.forEach((h) => getStringIdx(h));
   dataRows.forEach((r) => r.forEach((cell) => getStringIdx(cell)));
 
-  // Style-Indizes in styles.xml:
-  // 0: Standard-Text (weiße Zeile)
-  // 1: Kopfzeile (Marineblau #0B1F3A, weiße fette Schrift)
-  // 2: Zebra-Zeile (helles Eisgrau #F1F5F9)
-  // 3: Differenz-Badge (helles Mint #CCFBF1, dunkles Teal #0F766E, fett, zentriert)
-  // 4: Zusatzinfo-Feld (sanftes Himmelblau/Grau #F8FAFC mit Zeilenumbruch)
   const getCellStyle = (rowIdx, colIdx, isEvenDataRow) => {
     if (rowIdx === 1) return 1;
     if (colIdx === 6) return 3;
@@ -683,22 +717,15 @@ export default function App() {
   const exportFromRef = useRef(null);
   const exportToRef = useRef(null);
 
-  // 1) Datum
   const [flightDate, setFlightDate] = useState('');
-  // 2) Airline
   const [airline, setAirline] = useState('');
-  // 3) Flugnummer
   const [flightNumber, setFlightNumber] = useState('');
-  // 5) Empfang der E-Mail mit Datum und Uhrzeit
   const [emailDate, setEmailDate] = useState('');
   const [emailTime, setEmailTime] = useState('');
-  // 6) Ankunftszeit und Datum
   const [arrivalDate, setArrivalDate] = useState('');
   const [arrivalTime, setArrivalTime] = useState('');
-  // 7) Abflugszeit und Datum
   const [departureDate, setDepartureDate] = useState('');
   const [departureTime, setDepartureTime] = useState('');
-  // 4) Optionale Zusatzinfo
   const [extraFields, setExtraFields] = useState([]);
 
   const theme = isDarkMode ? THEMES.dark : THEMES.light;
@@ -1392,6 +1419,7 @@ export default function App() {
       item.arrivalDate,
       item.arrivalTime
     );
+    const logoSource = getAirlineLogoSource(item.airline, item.flightNumber);
 
     return (
       <TouchableOpacity
@@ -1403,6 +1431,20 @@ export default function App() {
         ]}
       >
         <View style={styles.oneLineRow}>
+          <View style={styles.logoBadge}>
+            {logoSource ? (
+              <Image
+                source={logoSource}
+                style={styles.airlineLogo}
+                resizeMode="contain"
+              />
+            ) : (
+              <Text style={[styles.fallbackPlaneIcon, { color: theme.primary }]}>
+                ✈️
+              </Text>
+            )}
+          </View>
+
           <Text
             numberOfLines={1}
             style={[styles.oneLineTitle, { color: theme.primary }]}
@@ -1747,36 +1789,50 @@ export default function App() {
                       },
                     ]}
                   >
-                    {airlineSuggestions.map((item, idx) => (
-                      <TouchableOpacity
-                        key={item}
-                        onPress={() => handleSelectAirlineSuggestion(item)}
-                        style={[
-                          styles.suggestionItem,
-                          idx < airlineSuggestions.length - 1 && {
-                            borderBottomWidth: 1,
-                            borderBottomColor: theme.border,
-                          },
-                        ]}
-                      >
-                        <Text
+                    {airlineSuggestions.map((item, idx) => {
+                      const suggestionLogo = getAirlineLogoSource(item, '');
+                      return (
+                        <TouchableOpacity
+                          key={item}
+                          onPress={() => handleSelectAirlineSuggestion(item)}
                           style={[
-                            styles.suggestionText,
-                            { color: theme.text },
+                            styles.suggestionItem,
+                            idx < airlineSuggestions.length - 1 && {
+                              borderBottomWidth: 1,
+                              borderBottomColor: theme.border,
+                            },
                           ]}
                         >
-                          ✈️ {item}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.suggestionHint,
-                            { color: theme.primary },
-                          ]}
-                        >
-                          Übernehmen
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
+                          <View style={styles.suggestionLeft}>
+                            {suggestionLogo ? (
+                              <Image
+                                source={suggestionLogo}
+                                style={styles.suggestionLogo}
+                                resizeMode="contain"
+                              />
+                            ) : (
+                              <Text style={styles.suggestionEmoji}>✈️</Text>
+                            )}
+                            <Text
+                              style={[
+                                styles.suggestionText,
+                                { color: theme.text },
+                              ]}
+                            >
+                              {item}
+                            </Text>
+                          </View>
+                          <Text
+                            style={[
+                              styles.suggestionHint,
+                              { color: theme.primary },
+                            ]}
+                          >
+                            Übernehmen
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
                 ) : null}
 
@@ -2605,6 +2661,24 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 6,
   },
+  logoBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  airlineLogo: {
+    width: 22,
+    height: 22,
+  },
+  fallbackPlaneIcon: {
+    fontSize: 13,
+  },
   oneLineTitle: {
     fontSize: 13.5,
     fontWeight: '800',
@@ -2772,6 +2846,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 10,
     paddingHorizontal: 12,
+  },
+  suggestionLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 1,
+  },
+  suggestionLogo: {
+    width: 20,
+    height: 20,
+  },
+  suggestionEmoji: {
+    fontSize: 14,
   },
   suggestionText: {
     fontSize: 14,
