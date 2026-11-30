@@ -19,6 +19,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as FileSystem from 'expo-file-system';
+import * as DocumentPicker from 'expo-document-picker';
 import * as Sharing from 'expo-sharing';
 import * as XLSX from 'xlsx';
 
@@ -36,6 +37,7 @@ const STORAGE_KEYS = {
 
 const EXCEL_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const JSON_MIME_TYPE = 'application/json';
 
 const THEMES = {
   light: {
@@ -275,11 +277,26 @@ function buildWorkbookBase64(entries) {
   return XLSX.write(workbook, { type: 'base64', bookType: 'xlsx' });
 }
 
+function extractFlightsFromBackupPayload(rawText) {
+  const parsed = JSON.parse(rawText);
+  if (Array.isArray(parsed)) {
+    return { flights: parsed, theme: null };
+  }
+  if (parsed && Array.isArray(parsed.flights)) {
+    return {
+      flights: parsed.flights,
+      theme: parsed.theme === 'dark' || parsed.theme === 'light' ? parsed.theme : null,
+    };
+  }
+  throw new Error('Ungültiges Backup-Format');
+}
+
 export default function App() {
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [flights, setFlights] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
+  const [isBackupBusy, setIsBackupBusy] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedIds, setExpandedIds] = useState({});
 
@@ -399,6 +416,139 @@ export default function App() {
       await AsyncStorage.setItem(STORAGE_KEYS.FLIGHTS, JSON.stringify(sorted));
     } catch (e) {
       Alert.alert('Speicherfehler', 'Daten konnten nicht gespeichert werden.');
+    }
+  };
+
+  const handleCreateBackup = async () => {
+    const sorted = sortFlightsDescending(flights);
+    setIsBackupBusy(true);
+    try {
+      const payload = JSON.stringify(
+        {
+          app: 'flugdatenbank',
+          exportedAt: new Date().toISOString(),
+          theme: isDarkMode ? 'dark' : 'light',
+          flights: sorted,
+        },
+        null,
+        2
+      );
+      const stamp = new Date().toISOString().slice(0, 10);
+      const fileName = `Flugdatenbank_Backup_${stamp}.json`;
+
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const blob = new Blob([payload], { type: JSON_MIME_TYPE });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        return;
+      }
+
+      if (Platform.OS === 'android' && FileSystem.StorageAccessFramework) {
+        const permissions =
+          await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+        if (!permissions.granted) {
+          return;
+        }
+
+        const targetUri =
+          await FileSystem.StorageAccessFramework.createFileAsync(
+            permissions.directoryUri,
+            fileName.replace(/\.json$/i, ''),
+            JSON_MIME_TYPE
+          );
+
+        await FileSystem.writeAsStringAsync(targetUri, payload, {
+          encoding: FileSystem.EncodingType.UTF8,
+        });
+
+        Alert.alert(
+          'Backup gespeichert',
+          `Das Backup „${fileName}“ wurde gespeichert.`
+        );
+        return;
+      }
+
+      const localUri = `${FileSystem.documentDirectory}${fileName}`;
+      await FileSystem.writeAsStringAsync(localUri, payload, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(localUri, {
+          mimeType: JSON_MIME_TYPE,
+          dialogTitle: 'Backup speichern oder teilen',
+        });
+      }
+    } catch (e) {
+      Alert.alert(
+        'Backup-Fehler',
+        'Das Backup konnte nicht erstellt oder gespeichert werden.'
+      );
+    } finally {
+      setIsBackupBusy(false);
+    }
+  };
+
+  const handleRestoreBackup = async () => {
+    setIsBackupBusy(true);
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['application/json', 'text/json', '*/*'],
+        copyToCacheDirectory: true,
+      });
+
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return;
+      }
+
+      const pickedAsset = result.assets[0];
+      let contentText = '';
+
+      if (Platform.OS === 'web' && pickedAsset.file && pickedAsset.file.text) {
+        contentText = await pickedAsset.file.text();
+      } else {
+        contentText = await FileSystem.readAsStringAsync(pickedAsset.uri, {
+          encoding: FileSystem.EncodingType.UTF8,
+        });
+      }
+
+      const { flights: restoredFlights, theme: restoredTheme } =
+        extractFlightsFromBackupPayload(contentText);
+
+      Alert.alert(
+        'Backup wiederherstellen',
+        `${restoredFlights.length} Einträge aus dem Backup laden? Bestehende Einträge werden ersetzt.`,
+        [
+          { text: 'Abbrechen', style: 'cancel' },
+          {
+            text: 'Wiederherstellen',
+            onPress: async () => {
+              await persistFlights(restoredFlights);
+              if (restoredTheme === 'dark' || restoredTheme === 'light') {
+                await handleToggleTheme(restoredTheme === 'dark');
+              }
+              Alert.alert(
+                'Wiederhergestellt',
+                `${restoredFlights.length} Einträge wurden erfolgreich geladen.`
+              );
+            },
+          },
+        ]
+      );
+    } catch (e) {
+      Alert.alert(
+        'Wiederherstellungsfehler',
+        'Die ausgewählte Datei ist kein gültiges Backup.'
+      );
+    } finally {
+      setIsBackupBusy(false);
     }
   };
 
@@ -1449,7 +1599,7 @@ export default function App() {
         </Modal>
 
         {/* ======================================================
-            MODAL: EINSTELLUNGEN, EXPORT, HANDBUCH & ENTWICKLER
+            MODAL: EINSTELLUNGEN, BACKUP, EXPORT, HANDBUCH & ENTWICKLER
         ====================================================== */}
         <Modal
           visible={settingsModalVisible}
@@ -1476,6 +1626,50 @@ export default function App() {
               </View>
 
               <ScrollView showsVerticalScrollIndicator={false}>
+                <View
+                  style={[
+                    styles.box,
+                    { backgroundColor: theme.inputBg, borderColor: theme.border },
+                  ]}
+                >
+                  <Text style={[styles.boxTitle, { color: theme.primary }]}>
+                    BACKUP & WIEDERHERSTELLEN (.JSON)
+                  </Text>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
+                    Sichere alle Einträge als JSON-Datei auf dem Gerät oder stelle ein vorhandenes Backup wieder her.
+                  </Text>
+                  <TouchableOpacity
+                    onPress={handleCreateBackup}
+                    disabled={isBackupBusy}
+                    style={[
+                      styles.exportBtn,
+                      { backgroundColor: theme.primary },
+                    ]}
+                  >
+                    <Text style={styles.saveBtnText}>
+                      {isBackupBusy
+                        ? 'Erstelle Backup...'
+                        : '🛡️ Backup erstellen (.json)'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={handleRestoreBackup}
+                    disabled={isBackupBusy}
+                    style={[
+                      styles.exportBtn,
+                      { backgroundColor: theme.accent },
+                    ]}
+                  >
+                    <Text style={styles.saveBtnText}>
+                      {isBackupBusy
+                        ? 'Lade Backup...'
+                        : '📥 Backup wiederherstellen (.json)'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
                 <View
                   style={[
                     styles.box,
@@ -1559,17 +1753,17 @@ export default function App() {
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
                   >
+                    • Unter „Backup & Wiederherstellen“ kannst du ein JSON-Backup speichern und bei Bedarf erneut einlesen.
+                  </Text>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
                     • Über „Direkt auf Handy speichern“ wählst du einen Ordner auf dem Gerät aus; über „Excel-Datei teilen“ öffnet sich das Teilen-Menü.
                   </Text>
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
                   >
                     • Bereits gespeicherte Airlines erscheinen beim Tippen oder Fokussieren automatisch als Auswahlvorschlag.
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    • Die Differenz zwischen Ankunft und E-Mail-Empfang wird im Format HH:MM angezeigt.
                   </Text>
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
