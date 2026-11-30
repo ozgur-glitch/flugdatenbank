@@ -40,21 +40,65 @@ const EXCEL_MIME_TYPE =
 const JSON_MIME_TYPE = 'application/json';
 
 const AIRLINE_LOGOS = {
-  // ah.png
+  // 4y.png -> 4Y
+  '4y': require('./4y.png'),
+  eurowings: require('./4y.png'),
+  'eurowings discover': require('./4y.png'),
+  discover: require('./4y.png'),
+  'discover airlines': require('./4y.png'),
+
+  // dhl.png -> QY
+  qy: require('./dhl.png'),
+  dhl: require('./dhl.png'),
+  'dhl aviation': require('./dhl.png'),
+  'european air transport': require('./dhl.png'),
+
+  // et.png -> ET
+  et: require('./et.png'),
+  ethiopian: require('./et.png'),
+  'ethiopian airlines': require('./et.png'),
+
+  // ah.png -> AH
   ah: require('./ah.png'),
   'air algerie': require('./ah.png'),
   'air algérie': require('./ah.png'),
-  // ac.png
+
+  // ac.png -> AC
   ac: require('./ac.png'),
   'air canada': require('./ac.png'),
-  // lh.png
+
+  // uc.png -> UC
+  uc: require('./uc.png'),
+  'latam cargo chile': require('./uc.png'),
+  'lan cargo': require('./uc.png'),
+
+  // la.png -> LA
+  la: require('./la.png'),
+  latam: require('./la.png'),
+  'latam airlines': require('./la.png'),
+  'latam cargo': require('./la.png'),
+
+  // lh.png -> LH
   lh: require('./lh.png'),
   lufthansa: require('./lh.png'),
   'deutsche lufthansa': require('./lh.png'),
-  // sq.png
+  'lufthansa cargo': require('./lh.png'),
+
+  // sq.png -> SQ
   sq: require('./sq.png'),
   'singapore airlines': require('./sq.png'),
   singapore: require('./sq.png'),
+  'singapore airlines cargo': require('./sq.png'),
+
+  // kn.png -> K+N
+  'k+n': require('./kn.png'),
+  kn: require('./kn.png'),
+  kuehne: require('./kn.png'),
+  kühne: require('./kn.png'),
+  'kuehne+nagel': require('./kn.png'),
+  'kühne+nagel': require('./kn.png'),
+  'kuehne + nagel': require('./kn.png'),
+  'kühne + nagel': require('./kn.png'),
 };
 
 function getAirlineLogoSource(airlineName, flightNumber) {
@@ -63,14 +107,28 @@ function getAirlineLogoSource(airlineName, flightNumber) {
     return AIRLINE_LOGOS[airlineLower];
   }
 
+  const flightLower = (flightNumber || '').trim().toLowerCase();
+  if (flightLower === 'k+n' || flightLower.startsWith('k+n')) {
+    return AIRLINE_LOGOS['k+n'];
+  }
+
+  const flightPrefixMatch = flightLower.match(/^([a-z0-9]{2})/);
+  if (flightPrefixMatch && AIRLINE_LOGOS[flightPrefixMatch[1]]) {
+    return AIRLINE_LOGOS[flightPrefixMatch[1]];
+  }
+
   const combined = `${airlineName || ''} ${flightNumber || ''}`
     .trim()
     .toLowerCase();
   if (!combined) return null;
 
   const matchedKey = Object.keys(AIRLINE_LOGOS).find((key) => {
-    if (key.length <= 2) {
-      const tokenRegex = new RegExp(`(^|[^a-z0-9])${key}([^a-z0-9]|$)`, 'i');
+    if (key.length <= 3) {
+      const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const tokenRegex = new RegExp(
+        `(^|[^a-z0-9+])${escapedKey}([^a-z0-9+]|$)`,
+        'i'
+      );
       return tokenRegex.test(combined);
     }
     return combined.includes(key);
