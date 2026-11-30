@@ -21,7 +21,6 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as FileSystem from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Sharing from 'expo-sharing';
-import * as XLSX from 'xlsx';
 
 if (
   Platform.OS === 'android' &&
@@ -320,8 +319,138 @@ function calculateDiffArrivalMinusEmail(
   };
 }
 
+function escapeXml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function columnIndexToLetter(colIdx) {
+  let temp = colIdx;
+  let letter = '';
+  while (temp >= 0) {
+    letter = String.fromCharCode((temp % 26) + 65) + letter;
+    temp = Math.floor(temp / 26) - 1;
+  }
+  return letter;
+}
+
+function crc32Bytes(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    crc ^= bytes[i];
+    for (let j = 0; j < 8; j++) {
+      const mask = -(crc & 1);
+      crc = (crc >>> 1) ^ (0xedb88320 & mask);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function createStoredZipBase64(files) {
+  const encoder = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  files.forEach((file) => {
+    const nameBytes = encoder.encode(file.name);
+    const dataBytes =
+      typeof file.data === 'string' ? encoder.encode(file.data) : file.data;
+    const crc = crc32Bytes(dataBytes);
+
+    const localHeader = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(localHeader.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true); // UTF-8
+    lv.setUint16(8, 0, true); // STORE (no compression)
+    lv.setUint16(10, 0, true);
+    lv.setUint16(12, 0x21, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, dataBytes.length, true);
+    lv.setUint32(22, dataBytes.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lv.setUint16(28, 0, true);
+    localHeader.set(nameBytes, 30);
+
+    localParts.push(localHeader, dataBytes);
+
+    const centralHeader = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(centralHeader.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, 0, true);
+    cv.setUint16(14, 0x21, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, dataBytes.length, true);
+    cv.setUint32(24, dataBytes.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    centralHeader.set(nameBytes, 46);
+
+    centralParts.push(centralHeader);
+    offset += localHeader.length + dataBytes.length;
+  });
+
+  const centralSize = centralParts.reduce((acc, p) => acc + p.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, files.length, true);
+  ev.setUint16(10, files.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+
+  const allParts = [...localParts, ...centralParts, eocd];
+  const totalLen = allParts.reduce((acc, p) => acc + p.length, 0);
+  const zipBytes = new Uint8Array(totalLen);
+  let cursor = 0;
+  allParts.forEach((p) => {
+    zipBytes.set(p, cursor);
+    cursor += p.length;
+  });
+
+  let binary = '';
+  for (let i = 0; i < zipBytes.length; i += 0x8000) {
+    binary += String.fromCharCode.apply(
+      null,
+      zipBytes.subarray(i, i + 0x8000)
+    );
+  }
+  return btoa(binary);
+}
+
 function buildWorkbookBase64(entries) {
-  const rows = entries.map((item) => {
+  const headers = [
+    'Datum',
+    'Airline',
+    'Flugnummer',
+    'Empfang der E-Mail',
+    'Ankunftszeit und Datum',
+    'Abflugszeit und Datum',
+    'Differenz (HH:MM)',
+    'Zusatzinfo',
+  ];
+
+  // Zusatzinfo-Spalte von 32 um die Hälfte (50%) auf 48 vergrößert
+  const colWidths = [14, 20, 14, 22, 22, 22, 18, 48];
+
+  const dataRows = entries.map((item) => {
     const diffInfo = calculateDiffArrivalMinusEmail(
       item.emailDate,
       item.emailTime,
@@ -329,40 +458,182 @@ function buildWorkbookBase64(entries) {
       item.arrivalTime
     );
 
-    return {
-      Datum: displayDate(item.flightDate),
-      Airline: item.airline || '',
-      Flugnummer: item.flightNumber || '',
-      'Empfang der E-Mail': formatDateTimeRow(item.emailDate, item.emailTime),
-      'Ankunftszeit und Datum': formatDateTimeRow(
-        item.arrivalDate,
-        item.arrivalTime
-      ),
-      'Abflugszeit und Datum': formatDateTimeRow(
-        item.departureDate,
-        item.departureTime
-      ),
-      'Differenz (HH:MM)': diffInfo.label,
-      Zusatzinfo: formatExtraInfoForExport(item.extraFields),
-    };
+    return [
+      displayDate(item.flightDate),
+      item.airline || '',
+      item.flightNumber || '',
+      formatDateTimeRow(item.emailDate, item.emailTime),
+      formatDateTimeRow(item.arrivalDate, item.arrivalTime),
+      formatDateTimeRow(item.departureDate, item.departureTime),
+      diffInfo.label,
+      formatExtraInfoForExport(item.extraFields),
+    ];
   });
 
-  const worksheet = XLSX.utils.json_to_sheet(rows);
-  worksheet['!cols'] = [
-    { wch: 14 },
-    { wch: 20 },
-    { wch: 14 },
-    { wch: 22 },
-    { wch: 22 },
-    { wch: 22 },
-    { wch: 18 },
-    { wch: 32 },
-  ];
+  const sharedStrings = [];
+  const stringIndexMap = new Map();
+  const getStringIdx = (val) => {
+    const str = String(val ?? '');
+    if (stringIndexMap.has(str)) return stringIndexMap.get(str);
+    const idx = sharedStrings.length;
+    sharedStrings.push(str);
+    stringIndexMap.set(str, idx);
+    return idx;
+  };
 
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Flüge');
+  headers.forEach((h) => getStringIdx(h));
+  dataRows.forEach((r) => r.forEach((cell) => getStringIdx(cell)));
 
-  return XLSX.write(workbook, { type: 'base64', bookType: 'xlsx' });
+  // Style-Indizes in styles.xml:
+  // 0: Standard-Text (weiße Zeile)
+  // 1: Kopfzeile (Marineblau #0B1F3A, weiße fette Schrift)
+  // 2: Zebra-Zeile (helles Eisgrau #F1F5F9)
+  // 3: Differenz-Badge (helles Mint #CCFBF1, dunkles Teal #0F766E, fett, zentriert)
+  // 4: Zusatzinfo-Feld (sanftes Himmelblau/Grau #F8FAFC mit Zeilenumbruch)
+  const getCellStyle = (rowIdx, colIdx, isEvenDataRow) => {
+    if (rowIdx === 1) return 1;
+    if (colIdx === 6) return 3;
+    if (colIdx === 7) return 4;
+    return isEvenDataRow ? 2 : 0;
+  };
+
+  const colsXml = colWidths
+    .map(
+      (width, idx) =>
+        `<col min="${idx + 1}" max="${idx + 1}" width="${width}" customWidth="1"/>`
+    )
+    .join('');
+
+  const buildRowXml = (rowNumber, values, isHeader, isEvenDataRow) => {
+    const height = isHeader ? 28 : 22;
+    const cellsXml = values
+      .map((val, cIdx) => {
+        const ref = `${columnIndexToLetter(cIdx)}${rowNumber}`;
+        const sIdx = getCellStyle(rowNumber, cIdx, isEvenDataRow);
+        const tIdx = getStringIdx(val);
+        return `<c r="${ref}" s="${sIdx}" t="s"><v>${tIdx}</v></c>`;
+      })
+      .join('');
+    return `<row r="${rowNumber}" ht="${height}" customHeight="1">${cellsXml}</row>`;
+  };
+
+  const rowsXml = [
+    buildRowXml(1, headers, true, false),
+    ...dataRows.map((r, idx) => buildRowXml(idx + 2, r, false, idx % 2 === 1)),
+  ].join('');
+
+  const lastColLetter = columnIndexToLetter(headers.length - 1);
+  const lastRowNumber = Math.max(1, dataRows.length + 1);
+
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
+</Types>`;
+
+  const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+
+  const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="Flüge" sheetId="1" r:id="rId1"/>
+  </sheets>
+</workbook>`;
+
+  const workbookRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>
+</Relationships>`;
+
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="3">
+    <font>
+      <sz val="11"/>
+      <color rgb="FF0F172A"/>
+      <name val="Calibri"/>
+    </font>
+    <font>
+      <b/>
+      <sz val="11"/>
+      <color rgb="FFFFFFFF"/>
+      <name val="Calibri"/>
+    </font>
+    <font>
+      <b/>
+      <sz val="11"/>
+      <color rgb="FF0F766E"/>
+      <name val="Calibri"/>
+    </font>
+  </fonts>
+  <fills count="6">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF0B1F3A"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFCCFBF1"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/><bgColor indexed="64"/></patternFill></fill>
+  </fills>
+  <borders count="2">
+    <border/>
+    <border>
+      <left style="thin"><color rgb="FFCBD5E1"/></left>
+      <right style="thin"><color rgb="FFCBD5E1"/></right>
+      <top style="thin"><color rgb="FFCBD5E1"/></top>
+      <bottom style="thin"><color rgb="FFCBD5E1"/></bottom>
+    </border>
+  </borders>
+  <cellStyleXfs count="1">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+  </cellStyleXfs>
+  <cellXfs count="5">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="left" vertical="center"/>
+    </xf>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1"/>
+    <xf numFmtId="0" fontId="2" fillId="4" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="0" fontId="0" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="left" vertical="center" wrapText="1"/>
+    </xf>
+  </cellXfs>
+</styleSheet>`;
+
+  const sharedStringsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${sharedStrings.length}" uniqueCount="${sharedStrings.length}">
+  ${sharedStrings.map((s) => `<si><t xml:space="preserve">${escapeXml(s)}</t></si>`).join('')}
+</sst>`;
+
+  const worksheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetViews>
+    <sheetView showGridLines="1" workbookViewId="0"/>
+  </sheetViews>
+  <cols>${colsXml}</cols>
+  <sheetData>${rowsXml}</sheetData>
+  <autoFilter ref="A1:${lastColLetter}${lastRowNumber}"/>
+</worksheet>`;
+
+  return createStoredZipBase64([
+    { name: '[Content_Types].xml', data: contentTypesXml },
+    { name: '_rels/.rels', data: rootRelsXml },
+    { name: 'xl/workbook.xml', data: workbookXml },
+    { name: 'xl/_rels/workbook.xml.rels', data: workbookRelsXml },
+    { name: 'xl/styles.xml', data: stylesXml },
+    { name: 'xl/sharedStrings.xml', data: sharedStringsXml },
+    { name: 'xl/worksheets/sheet1.xml', data: worksheetXml },
+  ]);
 }
 
 function extractFlightsFromBackupPayload(rawText) {
