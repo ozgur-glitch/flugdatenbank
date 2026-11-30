@@ -3,7 +3,7 @@
     "name": "Flugdatenbank",
     "slug": "flugdatenbank",
     "owner": "ozgrcetn",
-    "version": "1.0.8",
+    "version": "1.0.9",
     "icon": "./icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
