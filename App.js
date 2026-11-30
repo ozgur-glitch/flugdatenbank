@@ -34,6 +34,9 @@ const STORAGE_KEYS = {
   THEME: '@flugdatenbank_v14_theme',
 };
 
+const EXCEL_MIME_TYPE =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
 const THEMES = {
   light: {
     mode: 'light',
@@ -399,18 +402,29 @@ export default function App() {
     }
   };
 
-  const handleExportExcel = async () => {
+  const createTempExcelFile = async () => {
     const sorted = sortFlightsDescending(flights);
-    if (sorted.length === 0) {
-      Alert.alert('Hinweis', 'Es sind keine Einträge zum Exportieren vorhanden.');
+    const base64 = buildWorkbookBase64(sorted);
+    const stamp = new Date().toISOString().slice(0, 10);
+    const fileName = `Flugdatenbank_${stamp}.xlsx`;
+    const localUri = `${FileSystem.documentDirectory}${fileName}`;
+
+    await FileSystem.writeAsStringAsync(localUri, base64, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+
+    return { base64, fileName, localUri };
+  };
+
+  const handleSaveExcelDirectly = async () => {
+    if (flights.length === 0) {
+      Alert.alert('Hinweis', 'Es sind keine Einträge zum Speichern vorhanden.');
       return;
     }
 
     setIsExporting(true);
     try {
-      const base64 = buildWorkbookBase64(sorted);
-      const stamp = new Date().toISOString().slice(0, 10);
-      const fileName = `Flugdatenbank_${stamp}.xlsx`;
+      const { base64, fileName, localUri } = await createTempExcelFile();
 
       if (Platform.OS === 'web' && typeof document !== 'undefined') {
         const byteCharacters = atob(base64);
@@ -419,9 +433,7 @@ export default function App() {
           byteNumbers[i] = byteCharacters.charCodeAt(i);
         }
         const byteArray = new Uint8Array(byteNumbers);
-        const blob = new Blob([byteArray], {
-          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        });
+        const blob = new Blob([byteArray], { type: EXCEL_MIME_TYPE });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;
@@ -433,29 +445,98 @@ export default function App() {
         return;
       }
 
-      const localUri = `${FileSystem.documentDirectory}${fileName}`;
-      await FileSystem.writeAsStringAsync(localUri, base64, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
+      if (
+        Platform.OS === 'android' &&
+        FileSystem.StorageAccessFramework
+      ) {
+        const permissions =
+          await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+        if (!permissions.granted) {
+          return;
+        }
+
+        const targetUri =
+          await FileSystem.StorageAccessFramework.createFileAsync(
+            permissions.directoryUri,
+            fileName.replace(/\.xlsx$/i, ''),
+            EXCEL_MIME_TYPE
+          );
+
+        await FileSystem.writeAsStringAsync(targetUri, base64, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+
+        Alert.alert(
+          'Gespeichert',
+          `Die Datei „${fileName}“ wurde direkt im gewählten Ordner gespeichert.`
+        );
+        return;
+      }
 
       const canShare = await Sharing.isAvailableAsync();
       if (canShare) {
         await Sharing.shareAsync(localUri, {
-          mimeType:
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          dialogTitle: 'Excel-Tabelle speichern oder teilen',
+          mimeType: EXCEL_MIME_TYPE,
+          dialogTitle: 'Excel-Datei sichern',
+          UTI: 'org.openxmlformats.spreadsheetml.sheet',
+        });
+      }
+    } catch (e) {
+      Alert.alert(
+        'Speicherfehler',
+        'Die Excel-Datei konnte nicht direkt auf dem Gerät gespeichert werden.'
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleShareExcel = async () => {
+    if (flights.length === 0) {
+      Alert.alert('Hinweis', 'Es sind keine Einträge zum Teilen vorhanden.');
+      return;
+    }
+
+    setIsExporting(true);
+    try {
+      const { base64, fileName, localUri } = await createTempExcelFile();
+
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const byteCharacters = atob(base64);
+        const byteNumbers = new Array(byteCharacters.length);
+        for (let i = 0; i < byteCharacters.length; i++) {
+          byteNumbers[i] = byteCharacters.charCodeAt(i);
+        }
+        const byteArray = new Uint8Array(byteNumbers);
+        const blob = new Blob([byteArray], { type: EXCEL_MIME_TYPE });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        return;
+      }
+
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(localUri, {
+          mimeType: EXCEL_MIME_TYPE,
+          dialogTitle: 'Excel-Datei teilen',
           UTI: 'org.openxmlformats.spreadsheetml.sheet',
         });
       } else {
         Alert.alert(
-          'Lokal gespeichert',
-          `Die Excel-Datei wurde lokal gespeichert unter:\n${localUri}`
+          'Teilen nicht verfügbar',
+          'Auf diesem Gerät steht kein Teilen-Dialog zur Verfügung.'
         );
       }
     } catch (e) {
       Alert.alert(
         'Exportfehler',
-        'Die Excel-Tabelle konnte nicht erstellt oder gespeichert werden.'
+        'Die Excel-Datei konnte nicht geteilt werden.'
       );
     } finally {
       setIsExporting(false);
@@ -676,7 +757,12 @@ export default function App() {
             {displayDate(item.flightDate)}
           </Text>
 
-          <View style={[styles.oneLineDiffBadge, { backgroundColor: theme.accentSoft }]}>
+          <View
+            style={[
+              styles.oneLineDiffBadge,
+              { backgroundColor: theme.accentSoft },
+            ]}
+          >
             <Text
               numberOfLines={1}
               style={[styles.oneLineDiffText, { color: theme.accent }]}
@@ -737,7 +823,9 @@ export default function App() {
                 </Text>
                 {item.extraFields.map((ex) => (
                   <View key={ex.id} style={styles.alignedRow}>
-                    <Text style={[styles.rowLabel, { color: theme.textSecondary }]}>
+                    <Text
+                      style={[styles.rowLabel, { color: theme.textSecondary }]}
+                    >
                       {ex.label || 'Zusatzinfo'}:
                     </Text>
                     <Text style={[styles.rowValue, { color: theme.text }]}>
@@ -788,12 +876,20 @@ export default function App() {
 
           <View style={styles.headerActions}>
             <TouchableOpacity
-              onPress={handleExportExcel}
+              onPress={handleSaveExcelDirectly}
               disabled={isExporting}
               style={styles.gearBtn}
-              accessibilityLabel="Excel Export"
+              accessibilityLabel="Excel direkt speichern"
             >
-              <Text style={styles.gearIcon}>{isExporting ? '⏳' : '📊'}</Text>
+              <Text style={styles.gearIcon}>{isExporting ? '⏳' : '💾'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={handleShareExcel}
+              disabled={isExporting}
+              style={styles.gearBtn}
+              accessibilityLabel="Excel teilen"
+            >
+              <Text style={styles.gearIcon}>{isExporting ? '⏳' : '📤'}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => setSettingsModalVisible(true)}
@@ -1230,16 +1326,25 @@ export default function App() {
                   <Text
                     style={[
                       styles.label,
-                      { color: theme.textSecondary, marginTop: 0, marginBottom: 0 },
+                      {
+                        color: theme.textSecondary,
+                        marginTop: 0,
+                        marginBottom: 0,
+                      },
                     ]}
                   >
                     Zusatzinfo
                   </Text>
                   <TouchableOpacity
                     onPress={addExtraField}
-                    style={[styles.addExtraBtn, { backgroundColor: theme.primarySoft }]}
+                    style={[
+                      styles.addExtraBtn,
+                      { backgroundColor: theme.primarySoft },
+                    ]}
                   >
-                    <Text style={[styles.addExtraBtnText, { color: theme.primary }]}>
+                    <Text
+                      style={[styles.addExtraBtnText, { color: theme.primary }]}
+                    >
                       + Feld hinzufügen
                     </Text>
                   </TouchableOpacity>
@@ -1252,7 +1357,10 @@ export default function App() {
                       key={field.id}
                       style={[
                         styles.extraRowCard,
-                        { backgroundColor: theme.inputBg, borderColor: theme.border },
+                        {
+                          backgroundColor: theme.inputBg,
+                          borderColor: theme.border,
+                        },
                       ]}
                     >
                       <View style={styles.extraTopRow}>
@@ -1283,7 +1391,10 @@ export default function App() {
                         />
                         <TouchableOpacity
                           onPress={() => removeExtraField(field.id)}
-                          style={[styles.removeBtn, { backgroundColor: theme.danger }]}
+                          style={[
+                            styles.removeBtn,
+                            { backgroundColor: theme.danger },
+                          ]}
                         >
                           <Text style={styles.removeBtnText}>✕</Text>
                         </TouchableOpacity>
@@ -1374,11 +1485,13 @@ export default function App() {
                   <Text style={[styles.boxTitle, { color: theme.primary }]}>
                     EXCEL-EXPORT (.XLSX)
                   </Text>
-                  <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    Alle gespeicherten Einträge als moderne Excel-Tabelle erstellen, lokal speichern oder teilen.
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
+                    Alle gespeicherten Einträge direkt in einen Ordner auf dem Handy speichern oder über das Teilen-Menü versenden.
                   </Text>
                   <TouchableOpacity
-                    onPress={handleExportExcel}
+                    onPress={handleSaveExcelDirectly}
                     disabled={isExporting}
                     style={[
                       styles.exportBtn,
@@ -1387,8 +1500,22 @@ export default function App() {
                   >
                     <Text style={styles.saveBtnText}>
                       {isExporting
-                        ? 'Exportiere Excel...'
-                        : '📊 Als Excel (.xlsx) exportieren & speichern'}
+                        ? 'Speichere Excel...'
+                        : '💾 Direkt auf Handy speichern (.xlsx)'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={handleShareExcel}
+                    disabled={isExporting}
+                    style={[
+                      styles.exportBtn,
+                      { backgroundColor: theme.primary },
+                    ]}
+                  >
+                    <Text style={styles.saveBtnText}>
+                      {isExporting
+                        ? 'Bereite Teilen vor...'
+                        : '📤 Excel-Datei teilen (.xlsx)'}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -1429,16 +1556,24 @@ export default function App() {
                   <Text style={[styles.boxTitle, { color: theme.primary }]}>
                     BENUTZERHANDBUCH
                   </Text>
-                  <Text style={[styles.guideText, { color: theme.textSecondary }]}>
-                    • Über den Excel-Export lassen sich alle Einträge als .xlsx-Datei lokal speichern oder teilen.
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
+                    • Über „Direkt auf Handy speichern“ wählst du einen Ordner auf dem Gerät aus; über „Excel-Datei teilen“ öffnet sich das Teilen-Menü.
                   </Text>
-                  <Text style={[styles.guideText, { color: theme.textSecondary }]}>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
                     • Bereits gespeicherte Airlines erscheinen beim Tippen oder Fokussieren automatisch als Auswahlvorschlag.
                   </Text>
-                  <Text style={[styles.guideText, { color: theme.textSecondary }]}>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
                     • Die Differenz zwischen Ankunft und E-Mail-Empfang wird im Format HH:MM angezeigt.
                   </Text>
-                  <Text style={[styles.guideText, { color: theme.textSecondary }]}>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
                     • Zusatzinfo kann am Ende des Formulars optional über „+ Feld hinzufügen“ ergänzt werden.
                   </Text>
                 </View>
@@ -1480,7 +1615,7 @@ export default function App() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingVertical: 14,
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1489,7 +1624,8 @@ const styles = StyleSheet.create({
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
+    flexShrink: 1,
   },
   appIconBadge: {
     width: 40,
@@ -1503,23 +1639,23 @@ const styles = StyleSheet.create({
     fontSize: 20,
   },
   headerTitle: {
-    fontSize: 23,
+    fontSize: 21,
     fontWeight: '800',
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   gearBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: 'rgba(255,255,255,0.12)',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  gearIcon: { fontSize: 20 },
+  gearIcon: { fontSize: 18 },
   topBar: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
   searchWrapper: {
     height: 46,

@@ -4,6 +4,7 @@
     "slug": "flugdatenbank",
     "owner": "ozgrcetn",
     "version": "1.0.4",
+    "icon": "./icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "platforms": [
@@ -11,6 +12,7 @@
       "android"
     ],
     "splash": {
+      "image": "./splash.png",
       "resizeMode": "contain",
       "backgroundColor": "#0B1F3A"
     },
@@ -21,6 +23,7 @@
     "android": {
       "package": "com.ozgrcetn.flugdatenbank",
       "adaptiveIcon": {
+        "foregroundImage": "./icon.png",
         "backgroundColor": "#0B1F3A"
       }
     },
