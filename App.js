@@ -53,6 +53,9 @@ const THEMES = {
     primarySoft: '#E0F2FE',
     accent: '#0F766E',
     accentSoft: '#CCFBF1',
+    warnBg: '#FEF3C7',
+    warnBorder: '#F59E0B',
+    warnText: '#92400E',
     border: '#CBD5E1',
     danger: '#DC2626',
     inputBg: '#F8FAFC',
@@ -70,6 +73,9 @@ const THEMES = {
     primarySoft: '#0C4A6E',
     accent: '#2DD4BF',
     accentSoft: '#134E4A',
+    warnBg: '#3B2808',
+    warnBorder: '#F59E0B',
+    warnText: '#FDE68A',
     border: '#1E293B',
     danger: '#F87171',
     inputBg: '#0B1220',
@@ -136,10 +142,42 @@ function formatExtraInfoForExport(extraFields) {
     .join(' | ');
 }
 
+function parseValidDateOnly(dateDigits) {
+  const d = sanitizeDateDigits(dateDigits);
+  if (d.length !== 8) return null;
+
+  const day = parseInt(d.slice(0, 2), 10);
+  const month = parseInt(d.slice(2, 4), 10) - 1;
+  const year = parseInt(d.slice(4, 8), 10);
+
+  if (month < 0 || month > 11 || day < 1 || day > 31 || year < 1900 || year > 2999) {
+    return null;
+  }
+
+  const dt = new Date(year, month, day, 0, 0, 0, 0);
+  if (
+    dt.getFullYear() !== year ||
+    dt.getMonth() !== month ||
+    dt.getDate() !== day
+  ) {
+    return null;
+  }
+  return dt;
+}
+
+function isValidTimeDigits(timeDigits) {
+  const t = sanitizeTimeDigits(timeDigits);
+  if (t.length !== 4) return false;
+  const hour = parseInt(t.slice(0, 2), 10);
+  const minute = parseInt(t.slice(2, 4), 10);
+  return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59;
+}
+
 function buildDateTime(dateDigits, timeDigits) {
   const d = sanitizeDateDigits(dateDigits);
   const t = sanitizeTimeDigits(timeDigits);
   if (d.length !== 8 || t.length !== 4) return null;
+  if (!isValidTimeDigits(t)) return null;
 
   const day = parseInt(d.slice(0, 2), 10);
   const month = parseInt(d.slice(2, 4), 10) - 1;
@@ -147,16 +185,7 @@ function buildDateTime(dateDigits, timeDigits) {
   const hour = parseInt(t.slice(0, 2), 10);
   const minute = parseInt(t.slice(2, 4), 10);
 
-  if (
-    month < 0 ||
-    month > 11 ||
-    day < 1 ||
-    day > 31 ||
-    hour < 0 ||
-    hour > 23 ||
-    minute < 0 ||
-    minute > 59
-  ) {
+  if (month < 0 || month > 11 || day < 1 || day > 31) {
     return null;
   }
 
@@ -171,6 +200,65 @@ function buildDateTime(dateDigits, timeDigits) {
   return dt;
 }
 
+function getFormValidationWarnings({
+  flightDate,
+  emailDate,
+  emailTime,
+  arrivalDate,
+  arrivalTime,
+  departureDate,
+  departureTime,
+}) {
+  const warnings = [];
+
+  const checkDate = (digits, label) => {
+    const clean = sanitizeDateDigits(digits);
+    if (clean.length === 8 && !parseValidDateOnly(clean)) {
+      warnings.push(`${label}: Ungültiges Datum (${formatDateField(clean)}).`);
+    }
+  };
+
+  const checkTime = (digits, label) => {
+    const clean = sanitizeTimeDigits(digits);
+    if (clean.length === 4 && !isValidTimeDigits(clean)) {
+      warnings.push(`${label}: Ungültige Uhrzeit (${formatTimeField(clean)}).`);
+    }
+  };
+
+  checkDate(flightDate, 'Datum');
+  checkDate(emailDate, 'E-Mail-Datum');
+  checkTime(emailTime, 'E-Mail-Uhrzeit');
+  checkDate(arrivalDate, 'Ankunftsdatum');
+  checkTime(arrivalTime, 'Ankunftszeit');
+  checkDate(departureDate, 'Abflugsdatum');
+  checkTime(departureTime, 'Abflugszeit');
+
+  const emailDt = buildDateTime(emailDate, emailTime);
+  const arrivalDt = buildDateTime(arrivalDate, arrivalTime);
+
+  if (emailDt && arrivalDt && arrivalDt.getTime() < emailDt.getTime()) {
+    warnings.push(
+      'Hinweis: Die Ankunft liegt zeitlich vor dem E-Mail-Empfang (negative Differenz).'
+    );
+  }
+
+  return warnings;
+}
+
+function getEntryReferenceDate(item) {
+  const candidates = [
+    item.flightDate,
+    item.arrivalDate,
+    item.departureDate,
+    item.emailDate,
+  ];
+  for (const raw of candidates) {
+    const dt = parseValidDateOnly(raw);
+    if (dt) return dt;
+  }
+  return null;
+}
+
 function getEntrySortTimestamp(item) {
   const d = sanitizeDateDigits(
     item.flightDate || item.departureDate || item.arrivalDate || item.emailDate
@@ -182,8 +270,8 @@ function getEntrySortTimestamp(item) {
     const t = sanitizeTimeDigits(
       item.departureTime || item.arrivalTime || item.emailTime || '0000'
     );
-    const hour = t.length === 4 ? parseInt(t.slice(0, 2), 10) : 0;
-    const minute = t.length === 4 ? parseInt(t.slice(2, 4), 10) : 0;
+    const hour = isValidTimeDigits(t) ? parseInt(t.slice(0, 2), 10) : 0;
+    const minute = isValidTimeDigits(t) ? parseInt(t.slice(2, 4), 10) : 0;
     const dt = new Date(year, month, day, hour, minute, 0, 0);
     if (!Number.isNaN(dt.getTime())) {
       return dt.getTime();
@@ -303,6 +391,9 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedIds, setExpandedIds] = useState({});
 
+  const [exportFromDate, setExportFromDate] = useState('');
+  const [exportToDate, setExportToDate] = useState('');
+
   const [formModalVisible, setFormModalVisible] = useState(false);
   const [settingsModalVisible, setSettingsModalVisible] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -318,6 +409,8 @@ export default function App() {
   const departureDateRef = useRef(null);
   const departureTimeRef = useRef(null);
   const extraInputRefs = useRef({});
+  const exportFromRef = useRef(null);
+  const exportToRef = useRef(null);
 
   // 1) Datum
   const [flightDate, setFlightDate] = useState('');
@@ -349,6 +442,95 @@ export default function App() {
       ),
     [emailDate, emailTime, arrivalDate, arrivalTime]
   );
+
+  const formWarnings = useMemo(
+    () =>
+      getFormValidationWarnings({
+        flightDate,
+        emailDate,
+        emailTime,
+        arrivalDate,
+        arrivalTime,
+        departureDate,
+        departureTime,
+      }),
+    [
+      flightDate,
+      emailDate,
+      emailTime,
+      arrivalDate,
+      arrivalTime,
+      departureDate,
+      departureTime,
+    ]
+  );
+
+  const exportRangeStatus = useMemo(() => {
+    const fromDigits = sanitizeDateDigits(exportFromDate);
+    const toDigits = sanitizeDateDigits(exportToDate);
+
+    const hasFrom = fromDigits.length > 0;
+    const hasTo = toDigits.length > 0;
+
+    if (!hasFrom && !hasTo) {
+      return {
+        active: false,
+        invalid: false,
+        message: 'Alle Einträge werden exportiert (kein Zeitraum gewählt).',
+        entries: sortFlightsDescending(flights),
+      };
+    }
+
+    if (fromDigits.length === 8 && !parseValidDateOnly(fromDigits)) {
+      return {
+        active: true,
+        invalid: true,
+        message: '„Von“-Datum ist ungültig.',
+        entries: [],
+      };
+    }
+
+    if (toDigits.length === 8 && !parseValidDateOnly(toDigits)) {
+      return {
+        active: true,
+        invalid: true,
+        message: '„Bis“-Datum ist ungültig.',
+        entries: [],
+      };
+    }
+
+    const fromDt = fromDigits.length === 8 ? parseValidDateOnly(fromDigits) : null;
+    const toDt = toDigits.length === 8 ? parseValidDateOnly(toDigits) : null;
+
+    if (fromDt && toDt && fromDt.getTime() > toDt.getTime()) {
+      return {
+        active: true,
+        invalid: true,
+        message: '„Von“-Datum liegt nach dem „Bis“-Datum.',
+        entries: [],
+      };
+    }
+
+    const filtered = sortFlightsDescending(flights).filter((item) => {
+      const refDt = getEntryReferenceDate(item);
+      if (!refDt) return false;
+      if (fromDt && refDt.getTime() < fromDt.getTime()) return false;
+      if (toDt && refDt.getTime() > toDt.getTime()) return false;
+      return true;
+    });
+
+    const partialHint =
+      (hasFrom && fromDigits.length < 8) || (hasTo && toDigits.length < 8)
+        ? ' (Datum noch unvollständig)'
+        : '';
+
+    return {
+      active: true,
+      invalid: false,
+      message: `${filtered.length} von ${flights.length} Einträgen im Zeitraum${partialHint}.`,
+      entries: filtered,
+    };
+  }, [flights, exportFromDate, exportToDate]);
 
   const savedAirlines = useMemo(() => {
     const map = new Map();
@@ -555,11 +737,38 @@ export default function App() {
     }
   };
 
-  const createTempExcelFile = async () => {
-    const sorted = sortFlightsDescending(flights);
-    const base64 = buildWorkbookBase64(sorted);
+  const prepareExcelExportEntries = () => {
+    if (flights.length === 0) {
+      Alert.alert('Hinweis', 'Es sind keine Einträge zum Exportieren vorhanden.');
+      return null;
+    }
+
+    if (exportRangeStatus.invalid) {
+      Alert.alert('Ungültiger Zeitraum', exportRangeStatus.message);
+      return null;
+    }
+
+    if (exportRangeStatus.entries.length === 0) {
+      Alert.alert(
+        'Keine Treffer im Zeitraum',
+        'Für den gewählten Datumsbereich wurden keine Einträge gefunden.'
+      );
+      return null;
+    }
+
+    return exportRangeStatus.entries;
+  };
+
+  const createTempExcelFile = async (entriesToExport) => {
+    const base64 = buildWorkbookBase64(entriesToExport);
     const stamp = new Date().toISOString().slice(0, 10);
-    const fileName = `Flugdatenbank_${stamp}.xlsx`;
+    const fromClean = sanitizeDateDigits(exportFromDate);
+    const toClean = sanitizeDateDigits(exportToDate);
+    const suffix =
+      fromClean.length === 8 || toClean.length === 8
+        ? `_${fromClean || 'Anfang'}_bis_${toClean || 'Ende'}`
+        : '';
+    const fileName = `Flugdatenbank${suffix}_${stamp}.xlsx`;
     const localUri = `${FileSystem.documentDirectory}${fileName}`;
 
     await FileSystem.writeAsStringAsync(localUri, base64, {
@@ -570,14 +779,14 @@ export default function App() {
   };
 
   const handleSaveExcelDirectly = async () => {
-    if (flights.length === 0) {
-      Alert.alert('Hinweis', 'Es sind keine Einträge zum Speichern vorhanden.');
-      return;
-    }
+    const entriesToExport = prepareExcelExportEntries();
+    if (!entriesToExport) return;
 
     setIsExporting(true);
     try {
-      const { base64, fileName, localUri } = await createTempExcelFile();
+      const { base64, fileName, localUri } = await createTempExcelFile(
+        entriesToExport
+      );
 
       if (Platform.OS === 'web' && typeof document !== 'undefined') {
         const byteCharacters = atob(base64);
@@ -618,7 +827,7 @@ export default function App() {
 
         Alert.alert(
           'Gespeichert',
-          `Die Datei „${fileName}“ wurde direkt im gewählten Ordner gespeichert.`
+          `Die Datei „${fileName}“ (${entriesToExport.length} Einträge) wurde direkt im gewählten Ordner gespeichert.`
         );
         return;
       }
@@ -642,14 +851,14 @@ export default function App() {
   };
 
   const handleShareExcel = async () => {
-    if (flights.length === 0) {
-      Alert.alert('Hinweis', 'Es sind keine Einträge zum Teilen vorhanden.');
-      return;
-    }
+    const entriesToExport = prepareExcelExportEntries();
+    if (!entriesToExport) return;
 
     setIsExporting(true);
     try {
-      const { base64, fileName, localUri } = await createTempExcelFile();
+      const { base64, fileName, localUri } = await createTempExcelFile(
+        entriesToExport
+      );
 
       if (Platform.OS === 'web' && typeof document !== 'undefined') {
         const byteCharacters = atob(base64);
@@ -730,6 +939,33 @@ export default function App() {
     setDepartureTime(item.departureTime || '');
     setExtraFields(Array.isArray(item.extraFields) ? item.extraFields : []);
     setFormModalVisible(true);
+  };
+
+  const openDuplicateForm = (item) => {
+    setEditingId(null);
+    setIsAirlineFocused(false);
+    setFlightDate(item.flightDate || '');
+    setAirline(item.airline || '');
+    setFlightNumber(item.flightNumber || '');
+    setEmailDate(item.emailDate || '');
+    setEmailTime(item.emailTime || '');
+    setArrivalDate(item.arrivalDate || '');
+    setArrivalTime(item.arrivalTime || '');
+    setDepartureDate(item.departureDate || '');
+    setDepartureTime(item.departureTime || '');
+    setExtraFields(
+      Array.isArray(item.extraFields)
+        ? item.extraFields.map((ex, idx) => ({
+            id: `${Date.now()}_dup_${idx}`,
+            label: ex.label || '',
+            value: ex.value || '',
+          }))
+        : []
+    );
+    setFormModalVisible(true);
+    setTimeout(() => {
+      dateRef.current?.focus();
+    }, 150);
   };
 
   const handleSelectAirlineSuggestion = (selectedName) => {
@@ -994,6 +1230,12 @@ export default function App() {
                 <Text style={styles.actionBtnText}>Bearbeiten</Text>
               </TouchableOpacity>
               <TouchableOpacity
+                onPress={() => openDuplicateForm(item)}
+                style={[styles.actionBtn, { backgroundColor: theme.accent }]}
+              >
+                <Text style={styles.actionBtnText}>Duplizieren</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
                 onPress={() => handleDelete(item.id)}
                 style={[styles.actionBtn, { backgroundColor: theme.danger }]}
               >
@@ -1145,6 +1387,27 @@ export default function App() {
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
               >
+                {formWarnings.length > 0 ? (
+                  <View
+                    style={[
+                      styles.warningBox,
+                      {
+                        backgroundColor: theme.warnBg,
+                        borderColor: theme.warnBorder,
+                      },
+                    ]}
+                  >
+                    {formWarnings.map((warn, idx) => (
+                      <Text
+                        key={idx}
+                        style={[styles.warningText, { color: theme.warnText }]}
+                      >
+                        {warn}
+                      </Text>
+                    ))}
+                  </View>
+                ) : null}
+
                 <Text style={[styles.label, { color: theme.textSecondary }]}>
                   Datum
                 </Text>
@@ -1622,8 +1885,119 @@ export default function App() {
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
                   >
-                    Exportiere alle Einträge als Excel-Tabelle (.xlsx): direkt in einen Ordner auf dem Gerät speichern oder über das Teilen-Menü versenden.
+                    Exportiere Einträge als Excel-Tabelle (.xlsx) – optional begrenzt auf einen Zeitraum (z. B. einen Monat).
                   </Text>
+
+                  <View style={styles.rangeHeaderRow}>
+                    <Text
+                      style={[
+                        styles.label,
+                        {
+                          color: theme.textSecondary,
+                          marginTop: 4,
+                          marginBottom: 4,
+                        },
+                      ]}
+                    >
+                      Zeitraumfilter (optional)
+                    </Text>
+                    {exportRangeStatus.active ? (
+                      <TouchableOpacity
+                        onPress={() => {
+                          setExportFromDate('');
+                          setExportToDate('');
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.clearRangeText,
+                            { color: theme.primary },
+                          ]}
+                        >
+                          Zurücksetzen
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+
+                  <View style={styles.twoCol}>
+                    <View style={styles.halfInput}>
+                      <Text
+                        style={[
+                          styles.miniLabel,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        Von
+                      </Text>
+                      <TextInput
+                        ref={exportFromRef}
+                        style={[
+                          styles.input,
+                          {
+                            backgroundColor: theme.card,
+                            color: theme.text,
+                            borderColor: theme.border,
+                          },
+                        ]}
+                        placeholder="DD.MM.JJJJ"
+                        placeholderTextColor={theme.textMuted}
+                        keyboardType="numeric"
+                        returnKeyType="next"
+                        blurOnSubmit={false}
+                        maxLength={10}
+                        value={formatDateField(exportFromDate)}
+                        onChangeText={(t) =>
+                          handleDateChange(t, setExportFromDate, exportToRef)
+                        }
+                        onSubmitEditing={() => exportToRef.current?.focus()}
+                      />
+                    </View>
+                    <View style={styles.halfInput}>
+                      <Text
+                        style={[
+                          styles.miniLabel,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        Bis
+                      </Text>
+                      <TextInput
+                        ref={exportToRef}
+                        style={[
+                          styles.input,
+                          {
+                            backgroundColor: theme.card,
+                            color: theme.text,
+                            borderColor: theme.border,
+                          },
+                        ]}
+                        placeholder="DD.MM.JJJJ"
+                        placeholderTextColor={theme.textMuted}
+                        keyboardType="numeric"
+                        returnKeyType="done"
+                        maxLength={10}
+                        value={formatDateField(exportToDate)}
+                        onChangeText={(t) =>
+                          handleDateChange(t, setExportToDate, null)
+                        }
+                      />
+                    </View>
+                  </View>
+
+                  <Text
+                    style={[
+                      styles.rangeStatusText,
+                      {
+                        color: exportRangeStatus.invalid
+                          ? theme.danger
+                          : theme.textSecondary,
+                      },
+                    ]}
+                  >
+                    {exportRangeStatus.message}
+                  </Text>
+
                   <TouchableOpacity
                     onPress={handleSaveExcelDirectly}
                     disabled={isExporting}
@@ -1751,7 +2125,7 @@ export default function App() {
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
                   >
-                    • Tippe auf einen Eintrag, um E-Mail-Empfang, Ankunft, Abflug sowie Zusatzinfos aufzuklappen und den Eintrag zu bearbeiten oder zu löschen.
+                    • Tippe auf einen Eintrag, um E-Mail-Empfang, Ankunft, Abflug sowie Zusatzinfos aufzuklappen und den Eintrag zu bearbeiten, zu duplizieren oder zu löschen.
                   </Text>
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
@@ -1765,7 +2139,7 @@ export default function App() {
                       { color: theme.text },
                     ]}
                   >
-                    2. Neuen Eintrag anlegen & bearbeiten
+                    2. Neuen Eintrag anlegen, duplizieren & bearbeiten
                   </Text>
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
@@ -1775,12 +2149,12 @@ export default function App() {
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
                   >
-                    • Bei „Airline“ erscheinen bereits gespeicherte Airlines automatisch als Vorschlag zum Übernehmen.
+                    • Mit „Duplizieren“ in der aufgeklappten Karte übernimmst du die Daten eines Eintrags als neuen Eintrag, um z. B. nur Datum oder Zeiten anzupassen.
                   </Text>
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
                   >
-                    • Die Differenz (HH:MM) wird live aus E-Mail-Empfang (Datum + Uhrzeit) und Ankunft (Datum + Uhrzeit) berechnet.
+                    • Ungültige Daten oder Uhrzeiten sowie eine Ankunft vor dem E-Mail-Empfang werden oben im Formular als sanfter Hinweis angezeigt; bereits gespeicherte Airlines erscheinen automatisch als Vorschlag.
                   </Text>
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
@@ -1794,17 +2168,17 @@ export default function App() {
                       { color: theme.text },
                     ]}
                   >
-                    3. Excel-Export (.xlsx)
+                    3. Excel-Export (.xlsx) & Zeitraumfilter
                   </Text>
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
                   >
-                    • „Excel direkt auf Handy speichern (.xlsx)“: Öffnet auf Android die Ordnerauswahl, damit du die Excel-Datei direkt in einem gewünschten Ordner (z. B. Downloads) abspeichern kannst.
+                    • Optional kannst du unter „Zeitraumfilter“ ein Von- und/oder Bis-Datum (`DD.MM.JJJJ`) angeben, um nur Einträge aus einem bestimmten Zeitraum (z. B. einem Monat) zu exportieren.
                   </Text>
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
                   >
-                    • „Excel-Datei teilen (.xlsx)“: Öffnet das Teilen-Menü des Geräts zum Versenden per E-Mail, Messenger oder Cloud-App.
+                    • „Excel direkt auf Handy speichern (.xlsx)“ speichert die Datei in den gewählten Ordner; „Excel-Datei teilen (.xlsx)“ öffnet das Teilen-Menü.
                   </Text>
 
                   <Text
@@ -1818,12 +2192,7 @@ export default function App() {
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
                   >
-                    • „Backup erstellen (.json)“: Speichert alle Einträge und die Dunkelmodus-Einstellung als JSON-Sicherungsdatei auf dem Gerät.
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    • „Backup wiederherstellen (.json)“: Wählt eine vorhandene JSON-Backup-Datei aus und stellt die darin enthaltenen Einträge nach Bestätigung wieder her.
+                    • „Backup erstellen (.json)“ sichert alle Einträge und das Erscheinungsbild als JSON-Datei; „Backup wiederherstellen (.json)“ lädt ein vorhandenes Backup nach Bestätigung.
                   </Text>
 
                   <Text
@@ -1837,12 +2206,7 @@ export default function App() {
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
                   >
-                    • Mit dem Schalter „Dunkelmodus“ wechselst du zwischen hellem und dunklem Design; die Auswahl bleibt gespeichert.
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    • „Datenbank komplett leeren“ löscht nach Sicherheitsabfrage alle Einträge aus der App.
+                    • Mit „Dunkelmodus“ wechselst du zwischen hellem und dunklem Design. „Datenbank komplett leeren“ löscht nach Sicherheitsabfrage alle Einträge.
                   </Text>
                 </View>
 
@@ -2027,15 +2391,16 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   subText: { fontSize: 13 },
-  cardActions: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  cardActions: { flexDirection: 'row', gap: 8, marginTop: 12 },
   actionBtn: {
     flex: 1,
     height: 40,
     borderRadius: 10,
     justifyContent: 'center',
     alignItems: 'center',
+    paddingHorizontal: 4,
   },
-  actionBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
+  actionBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 12.5 },
   fab: {
     position: 'absolute',
     right: 20,
@@ -2075,11 +2440,45 @@ const styles = StyleSheet.create({
   },
   modalTitle: { fontSize: 20, fontWeight: '800' },
   cancelText: { fontSize: 15, fontWeight: '700' },
+  warningBox: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 8,
+    gap: 4,
+  },
+  warningText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    lineHeight: 17,
+  },
   label: {
     fontSize: 13,
     fontWeight: '700',
     marginTop: 14,
     marginBottom: 6,
+  },
+  miniLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  rangeHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 4,
+    marginBottom: 4,
+  },
+  clearRangeText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  rangeStatusText: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 2,
+    marginBottom: 4,
   },
   input: {
     height: 44,
