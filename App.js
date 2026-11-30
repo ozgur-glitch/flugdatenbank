@@ -285,7 +285,10 @@ function extractFlightsFromBackupPayload(rawText) {
   if (parsed && Array.isArray(parsed.flights)) {
     return {
       flights: parsed.flights,
-      theme: parsed.theme === 'dark' || parsed.theme === 'light' ? parsed.theme : null,
+      theme:
+        parsed.theme === 'dark' || parsed.theme === 'light'
+          ? parsed.theme
+          : null,
     };
   }
   throw new Error('Ungültiges Backup-Format');
@@ -595,10 +598,7 @@ export default function App() {
         return;
       }
 
-      if (
-        Platform.OS === 'android' &&
-        FileSystem.StorageAccessFramework
-      ) {
+      if (Platform.OS === 'android' && FileSystem.StorageAccessFramework) {
         const permissions =
           await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
         if (!permissions.granted) {
@@ -1025,22 +1025,6 @@ export default function App() {
           </View>
 
           <View style={styles.headerActions}>
-            <TouchableOpacity
-              onPress={handleSaveExcelDirectly}
-              disabled={isExporting}
-              style={styles.gearBtn}
-              accessibilityLabel="Excel direkt speichern"
-            >
-              <Text style={styles.gearIcon}>{isExporting ? '⏳' : '💾'}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={handleShareExcel}
-              disabled={isExporting}
-              style={styles.gearBtn}
-              accessibilityLabel="Excel teilen"
-            >
-              <Text style={styles.gearIcon}>{isExporting ? '⏳' : '📤'}</Text>
-            </TouchableOpacity>
             <TouchableOpacity
               onPress={() => setSettingsModalVisible(true)}
               style={styles.gearBtn}
@@ -1633,12 +1617,56 @@ export default function App() {
                   ]}
                 >
                   <Text style={[styles.boxTitle, { color: theme.primary }]}>
+                    EXCEL-EXPORT (.XLSX)
+                  </Text>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
+                    Exportiere alle Einträge als Excel-Tabelle (.xlsx): direkt in einen Ordner auf dem Gerät speichern oder über das Teilen-Menü versenden.
+                  </Text>
+                  <TouchableOpacity
+                    onPress={handleSaveExcelDirectly}
+                    disabled={isExporting}
+                    style={[
+                      styles.exportBtn,
+                      { backgroundColor: theme.accent },
+                    ]}
+                  >
+                    <Text style={styles.saveBtnText}>
+                      {isExporting
+                        ? 'Speichere Excel...'
+                        : '💾 Excel direkt auf Handy speichern (.xlsx)'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={handleShareExcel}
+                    disabled={isExporting}
+                    style={[
+                      styles.exportBtn,
+                      { backgroundColor: theme.primary },
+                    ]}
+                  >
+                    <Text style={styles.saveBtnText}>
+                      {isExporting
+                        ? 'Bereite Teilen vor...'
+                        : '📤 Excel-Datei teilen (.xlsx)'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View
+                  style={[
+                    styles.box,
+                    { backgroundColor: theme.inputBg, borderColor: theme.border },
+                  ]}
+                >
+                  <Text style={[styles.boxTitle, { color: theme.primary }]}>
                     BACKUP & WIEDERHERSTELLEN (.JSON)
                   </Text>
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
                   >
-                    Sichere alle Einträge als JSON-Datei auf dem Gerät oder stelle ein vorhandenes Backup wieder her.
+                    Sichere alle Einträge und Einstellungen als JSON-Backup auf dem Gerät oder lade ein vorhandenes Backup zurück.
                   </Text>
                   <TouchableOpacity
                     onPress={handleCreateBackup}
@@ -1666,50 +1694,6 @@ export default function App() {
                       {isBackupBusy
                         ? 'Lade Backup...'
                         : '📥 Backup wiederherstellen (.json)'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                <View
-                  style={[
-                    styles.box,
-                    { backgroundColor: theme.inputBg, borderColor: theme.border },
-                  ]}
-                >
-                  <Text style={[styles.boxTitle, { color: theme.primary }]}>
-                    EXCEL-EXPORT (.XLSX)
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    Alle gespeicherten Einträge direkt in einen Ordner auf dem Handy speichern oder über das Teilen-Menü versenden.
-                  </Text>
-                  <TouchableOpacity
-                    onPress={handleSaveExcelDirectly}
-                    disabled={isExporting}
-                    style={[
-                      styles.exportBtn,
-                      { backgroundColor: theme.accent },
-                    ]}
-                  >
-                    <Text style={styles.saveBtnText}>
-                      {isExporting
-                        ? 'Speichere Excel...'
-                        : '💾 Direkt auf Handy speichern (.xlsx)'}
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={handleShareExcel}
-                    disabled={isExporting}
-                    style={[
-                      styles.exportBtn,
-                      { backgroundColor: theme.primary },
-                    ]}
-                  >
-                    <Text style={styles.saveBtnText}>
-                      {isExporting
-                        ? 'Bereite Teilen vor...'
-                        : '📤 Excel-Datei teilen (.xlsx)'}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -1750,25 +1734,115 @@ export default function App() {
                   <Text style={[styles.boxTitle, { color: theme.primary }]}>
                     BENUTZERHANDBUCH
                   </Text>
+
                   <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
+                    style={[
+                      styles.guideSubHeading,
+                      { color: theme.text },
+                    ]}
                   >
-                    • Unter „Backup & Wiederherstellen“ kannst du ein JSON-Backup speichern und bei Bedarf erneut einlesen.
+                    1. Startseite & Suche
                   </Text>
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
                   >
-                    • Über „Direkt auf Handy speichern“ wählst du einen Ordner auf dem Gerät aus; über „Excel-Datei teilen“ öffnet sich das Teilen-Menü.
+                    • Einträge werden automatisch nach Datum absteigend sortiert. Jede Zeile zeigt links Airline und Flugnummer, in der Mitte das Datum und rechts die berechnete Differenz (HH:MM) bzw. „—“ bei fehlenden Zeitangaben.
                   </Text>
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
                   >
-                    • Bereits gespeicherte Airlines erscheinen beim Tippen oder Fokussieren automatisch als Auswahlvorschlag.
+                    • Tippe auf einen Eintrag, um E-Mail-Empfang, Ankunft, Abflug sowie Zusatzinfos aufzuklappen und den Eintrag zu bearbeiten oder zu löschen.
                   </Text>
                   <Text
                     style={[styles.guideText, { color: theme.textSecondary }]}
                   >
-                    • Zusatzinfo kann am Ende des Formulars optional über „+ Feld hinzufügen“ ergänzt werden.
+                    • Über „Suchen...“ filterst du die Liste live nach Datum, Airline, Flugnummer, Zeiten, Differenz oder Zusatzinfos. Mit „✕“ leerst du das Suchfeld.
+                  </Text>
+
+                  <Text
+                    style={[
+                      styles.guideSubHeading,
+                      { color: theme.text },
+                    ]}
+                  >
+                    2. Neuen Eintrag anlegen & bearbeiten
+                  </Text>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
+                    • Tippe unten rechts auf „+“, um einen neuen Eintrag zu erstellen. Datumsfelder nehmen 8 Ziffern (DDMMJJJJ) und Zeitfelder 4 Ziffern (HHMM) auf und formatieren sie automatisch.
+                  </Text>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
+                    • Bei „Airline“ erscheinen bereits gespeicherte Airlines automatisch als Vorschlag zum Übernehmen.
+                  </Text>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
+                    • Die Differenz (HH:MM) wird live aus E-Mail-Empfang (Datum + Uhrzeit) und Ankunft (Datum + Uhrzeit) berechnet.
+                  </Text>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
+                    • Über „+ Feld hinzufügen“ unter „Zusatzinfo“ kannst du beliebig viele eigene Bezeichnung/Inhalt-Paare ergänzen oder über „✕“ entfernen.
+                  </Text>
+
+                  <Text
+                    style={[
+                      styles.guideSubHeading,
+                      { color: theme.text },
+                    ]}
+                  >
+                    3. Excel-Export (.xlsx)
+                  </Text>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
+                    • „Excel direkt auf Handy speichern (.xlsx)“: Öffnet auf Android die Ordnerauswahl, damit du die Excel-Datei direkt in einem gewünschten Ordner (z. B. Downloads) abspeichern kannst.
+                  </Text>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
+                    • „Excel-Datei teilen (.xlsx)“: Öffnet das Teilen-Menü des Geräts zum Versenden per E-Mail, Messenger oder Cloud-App.
+                  </Text>
+
+                  <Text
+                    style={[
+                      styles.guideSubHeading,
+                      { color: theme.text },
+                    ]}
+                  >
+                    4. Backup & Wiederherstellen (.json)
+                  </Text>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
+                    • „Backup erstellen (.json)“: Speichert alle Einträge und die Dunkelmodus-Einstellung als JSON-Sicherungsdatei auf dem Gerät.
+                  </Text>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
+                    • „Backup wiederherstellen (.json)“: Wählt eine vorhandene JSON-Backup-Datei aus und stellt die darin enthaltenen Einträge nach Bestätigung wieder her.
+                  </Text>
+
+                  <Text
+                    style={[
+                      styles.guideSubHeading,
+                      { color: theme.text },
+                    ]}
+                  >
+                    5. Dunkelmodus & Datenbank leeren
+                  </Text>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
+                    • Mit dem Schalter „Dunkelmodus“ wechselst du zwischen hellem und dunklem Design; die Auswahl bleibt gespeichert.
+                  </Text>
+                  <Text
+                    style={[styles.guideText, { color: theme.textSecondary }]}
+                  >
+                    • „Datenbank komplett leeren“ löscht nach Sicherheitsabfrage alle Einträge aus der App.
                   </Text>
                 </View>
 
@@ -1902,14 +1976,19 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   oneLineDate: {
+    width: 86,
     fontSize: 12,
     fontWeight: '700',
+    textAlign: 'right',
     fontVariant: ['tabular-nums'],
   },
   oneLineDiffBadge: {
+    width: 66,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   oneLineDiffText: {
     fontSize: 12,
@@ -2098,6 +2177,12 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   boxTitle: { fontSize: 12, fontWeight: '800', marginBottom: 8 },
+  guideSubHeading: {
+    fontSize: 14,
+    fontWeight: '800',
+    marginTop: 10,
+    marginBottom: 4,
+  },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
