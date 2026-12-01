@@ -622,10 +622,10 @@ function buildWorkbookBase64(entries) {
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
-  <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.styles+xml"/>
+  <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.sharedStrings+xml"/>
 </Types>`;
 
   const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -1504,10 +1504,7 @@ export default function App() {
             )}
           </View>
 
-          <Text
-            numberOfLines={1}
-            style={[styles.oneLineTitle, { color: theme.primary }]}
-          >
+          <Text style={[styles.oneLineTitle, { color: theme.primary }]}>
             {formatAirlineAndFlight(item.airline, item.flightNumber)}
           </Text>
 
@@ -1580,13 +1577,18 @@ export default function App() {
                   Zusatzinfo
                 </Text>
                 {item.extraFields.map((ex) => (
-                  <View key={ex.id} style={styles.alignedRow}>
+                  <View key={ex.id} style={styles.extraInfoItem}>
                     <Text
-                      style={[styles.rowLabel, { color: theme.textSecondary }]}
+                      style={[
+                        styles.extraInfoLabel,
+                        { color: theme.textSecondary },
+                      ]}
                     >
                       {ex.label || 'Zusatzinfo'}:
                     </Text>
-                    <Text style={[styles.rowValue, { color: theme.text }]}>
+                    <Text
+                      style={[styles.extraInfoValue, { color: theme.text }]}
+                    >
                       {ex.value || '—'}
                     </Text>
                   </View>
@@ -2740,6 +2742,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     overflow: 'hidden',
+    flexShrink: 0,
   },
   airlineLogo: {
     width: 22,
@@ -2752,6 +2755,8 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '800',
     flex: 1,
+    flexShrink: 1,
+    lineHeight: 18,
   },
   oneLineDate: {
     width: 78,
@@ -2759,6 +2764,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
+    flexShrink: 0,
   },
   oneLineDiffBadge: {
     width: 56,
@@ -2767,13 +2773,18 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   oneLineDiffText: {
     fontSize: 11.5,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
-  expandChevron: { fontSize: 11, fontWeight: '800' },
+  expandChevron: {
+    fontSize: 11,
+    fontWeight: '800',
+    flexShrink: 0,
+  },
   expandedSection: {
     marginTop: 6,
   },
@@ -2802,9 +2813,22 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 10,
     marginTop: 10,
-    gap: 6,
+    gap: 8,
   },
   subText: { fontSize: 13 },
+  extraInfoItem: {
+    gap: 2,
+  },
+  extraInfoLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  extraInfoValue: {
+    fontSize: 13,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    lineHeight: 18,
+  },
   cardActions: { flexDirection: 'row', gap: 8, marginTop: 12 },
   actionBtn: {
     flex: 1,
