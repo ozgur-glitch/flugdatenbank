@@ -1629,7 +1629,7 @@ export default function App() {
         <StatusBar barStyle="light-content" backgroundColor={theme.headerBg} />
 
         <ImageBackground
-          source={require('./Header_bg.png')}
+          source={require('./header_bg.png')}
           style={[styles.header, { backgroundColor: theme.headerBg }]}
           imageStyle={styles.headerBgImage}
           resizeMode="cover"
