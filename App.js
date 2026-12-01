@@ -622,10 +622,10 @@ function buildWorkbookBase64(entries) {
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.sheet.main+xml"/>
-  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.worksheet+xml"/>
-  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.styles+xml"/>
-  <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.sharedStrings+xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>
 </Types>`;
 
   const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -754,6 +754,7 @@ export default function App() {
   const [isBackupBusy, setIsBackupBusy] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedIds, setExpandedIds] = useState({});
+  const [manualExpanded, setManualExpanded] = useState(false);
 
   const [exportFromDate, setExportFromDate] = useState('');
   const [exportToDate, setExportToDate] = useState('');
@@ -833,7 +834,7 @@ export default function App() {
       return {
         active: false,
         invalid: false,
-        message: 'Alle Einträge werden exportiert (kein Zeitraum gewählt).',
+        message: 'Alle Einträge werden exportiert.',
         entries: sortFlightsDescending(flights),
       };
     }
@@ -884,7 +885,7 @@ export default function App() {
     return {
       active: true,
       invalid: false,
-      message: `${filtered.length} von ${flights.length} Einträgen im Zeitraum${partialHint}.`,
+      message: `${filtered.length} von ${flights.length} Einträgen${partialHint}.`,
       entries: filtered,
     };
   }, [flights, exportFromDate, exportToDate]);
@@ -940,6 +941,11 @@ export default function App() {
   const toggleExpandCard = (id) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const toggleManualSection = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setManualExpanded((prev) => !prev);
   };
 
   const handleToggleTheme = async (value) => {
@@ -1504,7 +1510,10 @@ export default function App() {
             )}
           </View>
 
-          <Text style={[styles.oneLineTitle, { color: theme.primary }]}>
+          <Text
+            numberOfLines={1}
+            style={[styles.oneLineTitle, { color: theme.primary }]}
+          >
             {formatAirlineAndFlight(item.airline, item.flightNumber)}
           </Text>
 
@@ -1577,18 +1586,13 @@ export default function App() {
                   Zusatzinfo
                 </Text>
                 {item.extraFields.map((ex) => (
-                  <View key={ex.id} style={styles.extraInfoItem}>
+                  <View key={ex.id} style={styles.alignedRow}>
                     <Text
-                      style={[
-                        styles.extraInfoLabel,
-                        { color: theme.textSecondary },
-                      ]}
+                      style={[styles.rowLabel, { color: theme.textSecondary }]}
                     >
                       {ex.label || 'Zusatzinfo'}:
                     </Text>
-                    <Text
-                      style={[styles.extraInfoValue, { color: theme.text }]}
-                    >
+                    <Text style={[styles.rowValue, { color: theme.text }]}>
                       {ex.value || '—'}
                     </Text>
                   </View>
@@ -2245,7 +2249,7 @@ export default function App() {
         </Modal>
 
         {/* ======================================================
-            MODAL: EINSTELLUNGEN, BACKUP, EXPORT, HANDBUCH & ENTWICKLER
+            MODAL: EINSTELLUNGEN (AUFGERÄUMT & KOMPAKT)
         ====================================================== */}
         <Modal
           visible={settingsModalVisible}
@@ -2262,7 +2266,7 @@ export default function App() {
             >
               <View style={styles.modalHead}>
                 <Text style={[styles.modalTitle, { color: theme.text }]}>
-                  ⚙️ Einstellungen
+                  Einstellungen
                 </Text>
                 <TouchableOpacity onPress={() => setSettingsModalVisible(false)}>
                   <Text style={[styles.cancelText, { color: theme.primary }]}>
@@ -2271,7 +2275,39 @@ export default function App() {
                 </TouchableOpacity>
               </View>
 
-              <ScrollView showsVerticalScrollIndicator={false}>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.settingsScrollContent}
+              >
+                {/* 1. DESIGN */}
+                <View
+                  style={[
+                    styles.box,
+                    { backgroundColor: theme.inputBg, borderColor: theme.border },
+                  ]}
+                >
+                  <Text style={[styles.boxTitle, { color: theme.primary }]}>
+                    DESIGN
+                  </Text>
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.switchLabel, { color: theme.text }]}>
+                        Dunkelmodus
+                      </Text>
+                      <Text style={[styles.compactHint, { color: theme.textSecondary }]}>
+                        {isDarkMode ? 'Aktiviert' : 'Deaktiviert'}
+                      </Text>
+                    </View>
+                    <Switch
+                      value={isDarkMode}
+                      onValueChange={handleToggleTheme}
+                      trackColor={{ false: '#CBD5E1', true: theme.primary }}
+                      thumbColor="#FFFFFF"
+                    />
+                  </View>
+                </View>
+
+                {/* 2. EXCEL-EXPORT */}
                 <View
                   style={[
                     styles.box,
@@ -2281,24 +2317,15 @@ export default function App() {
                   <Text style={[styles.boxTitle, { color: theme.primary }]}>
                     EXCEL-EXPORT (.XLSX)
                   </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    Exportiere Einträge als Excel-Tabelle (.xlsx) – optional begrenzt auf einen Zeitraum (z. B. einen Monat).
-                  </Text>
 
                   <View style={styles.rangeHeaderRow}>
                     <Text
                       style={[
-                        styles.label,
-                        {
-                          color: theme.textSecondary,
-                          marginTop: 4,
-                          marginBottom: 4,
-                        },
+                        styles.miniLabel,
+                        { color: theme.textSecondary, marginBottom: 0 },
                       ]}
                     >
-                      Zeitraumfilter (optional)
+                      Zeitraum (optional)
                     </Text>
                     {exportRangeStatus.active ? (
                       <TouchableOpacity
@@ -2321,14 +2348,6 @@ export default function App() {
 
                   <View style={styles.twoCol}>
                     <View style={styles.halfInput}>
-                      <Text
-                        style={[
-                          styles.miniLabel,
-                          { color: theme.textSecondary },
-                        ]}
-                      >
-                        Von
-                      </Text>
                       <TextInput
                         ref={exportFromRef}
                         style={[
@@ -2337,9 +2356,10 @@ export default function App() {
                             backgroundColor: theme.card,
                             color: theme.text,
                             borderColor: theme.border,
+                            marginBottom: 4,
                           },
                         ]}
-                        placeholder="DD.MM.JJJJ"
+                        placeholder="Von TT.MM.JJJJ"
                         placeholderTextColor={theme.textMuted}
                         keyboardType="numeric"
                         returnKeyType="next"
@@ -2353,14 +2373,6 @@ export default function App() {
                       />
                     </View>
                     <View style={styles.halfInput}>
-                      <Text
-                        style={[
-                          styles.miniLabel,
-                          { color: theme.textSecondary },
-                        ]}
-                      >
-                        Bis
-                      </Text>
                       <TextInput
                         ref={exportToRef}
                         style={[
@@ -2369,9 +2381,10 @@ export default function App() {
                             backgroundColor: theme.card,
                             color: theme.text,
                             borderColor: theme.border,
+                            marginBottom: 4,
                           },
                         ]}
-                        placeholder="DD.MM.JJJJ"
+                        placeholder="Bis TT.MM.JJJJ"
                         placeholderTextColor={theme.textMuted}
                         keyboardType="numeric"
                         returnKeyType="done"
@@ -2397,107 +2410,37 @@ export default function App() {
                     {exportRangeStatus.message}
                   </Text>
 
-                  <TouchableOpacity
-                    onPress={handleSaveExcelDirectly}
-                    disabled={isExporting}
-                    style={[
-                      styles.exportBtn,
-                      { backgroundColor: theme.accent },
-                    ]}
-                  >
-                    <Text style={styles.saveBtnText}>
-                      {isExporting
-                        ? 'Speichere Excel...'
-                        : '💾 Excel direkt auf Handy speichern (.xlsx)'}
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={handleShareExcel}
-                    disabled={isExporting}
-                    style={[
-                      styles.exportBtn,
-                      { backgroundColor: theme.primary },
-                    ]}
-                  >
-                    <Text style={styles.saveBtnText}>
-                      {isExporting
-                        ? 'Bereite Teilen vor...'
-                        : '📤 Excel-Datei teilen (.xlsx)'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                <View
-                  style={[
-                    styles.box,
-                    { backgroundColor: theme.inputBg, borderColor: theme.border },
-                  ]}
-                >
-                  <Text style={[styles.boxTitle, { color: theme.primary }]}>
-                    BACKUP & WIEDERHERSTELLEN (.JSON)
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    Sichere alle Einträge und Einstellungen als JSON-Backup auf dem Gerät oder lade ein vorhandenes Backup zurück.
-                  </Text>
-                  <TouchableOpacity
-                    onPress={handleCreateBackup}
-                    disabled={isBackupBusy}
-                    style={[
-                      styles.exportBtn,
-                      { backgroundColor: theme.primary },
-                    ]}
-                  >
-                    <Text style={styles.saveBtnText}>
-                      {isBackupBusy
-                        ? 'Erstelle Backup...'
-                        : '🛡️ Backup erstellen (.json)'}
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={handleRestoreBackup}
-                    disabled={isBackupBusy}
-                    style={[
-                      styles.exportBtn,
-                      { backgroundColor: theme.accent },
-                    ]}
-                  >
-                    <Text style={styles.saveBtnText}>
-                      {isBackupBusy
-                        ? 'Lade Backup...'
-                        : '📥 Backup wiederherstellen (.json)'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                <View
-                  style={[
-                    styles.box,
-                    { backgroundColor: theme.inputBg, borderColor: theme.border },
-                  ]}
-                >
-                  <Text style={[styles.boxTitle, { color: theme.primary }]}>
-                    ERSCHEINUNGSBILD
-                  </Text>
-                  <View style={styles.switchRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.switchLabel, { color: theme.text }]}>
-                        Dunkelmodus
+                  <View style={styles.actionPairRow}>
+                    <TouchableOpacity
+                      onPress={handleSaveExcelDirectly}
+                      disabled={isExporting}
+                      style={[
+                        styles.compactBtn,
+                        styles.flexBtn,
+                        { backgroundColor: theme.accent },
+                      ]}
+                    >
+                      <Text numberOfLines={1} style={styles.compactBtnText}>
+                        {isExporting ? 'Speichere...' : 'Speichern'}
                       </Text>
-                      <Text style={{ fontSize: 12, color: theme.textSecondary }}>
-                        {isDarkMode ? 'Aktiviert' : 'Deaktiviert'}
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={handleShareExcel}
+                      disabled={isExporting}
+                      style={[
+                        styles.compactBtn,
+                        styles.flexBtn,
+                        { backgroundColor: theme.primary },
+                      ]}
+                    >
+                      <Text numberOfLines={1} style={styles.compactBtnText}>
+                        {isExporting ? 'Teile...' : 'Teilen'}
                       </Text>
-                    </View>
-                    <Switch
-                      value={isDarkMode}
-                      onValueChange={handleToggleTheme}
-                      trackColor={{ false: '#CBD5E1', true: theme.primary }}
-                      thumbColor="#FFFFFF"
-                    />
+                    </TouchableOpacity>
                   </View>
                 </View>
 
+                {/* 3. BACKUP */}
                 <View
                   style={[
                     styles.box,
@@ -2505,110 +2448,190 @@ export default function App() {
                   ]}
                 >
                   <Text style={[styles.boxTitle, { color: theme.primary }]}>
-                    BENUTZERHANDBUCH
+                    BACKUP (.JSON)
                   </Text>
-
-                  <Text
-                    style={[
-                      styles.guideSubHeading,
-                      { color: theme.text },
-                    ]}
-                  >
-                    1. Startseite & Suche
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    • Einträge werden automatisch nach Datum absteigend sortiert. Jede Zeile zeigt links Airline und Flugnummer, in der Mitte das Datum und rechts die berechnete Differenz (HH:MM) bzw. „—“ bei fehlenden Zeitangaben.
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    • Tippe auf einen Eintrag, um E-Mail-Empfang, Ankunft, Abflug sowie Zusatzinfos aufzuklappen und den Eintrag zu bearbeiten, zu duplizieren oder zu löschen.
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    • Über „Suchen...“ filterst du die Liste live nach Datum, Airline, Flugnummer, Zeiten, Differenz oder Zusatzinfos. Mit „✕“ leerst du das Suchfeld.
-                  </Text>
-
-                  <Text
-                    style={[
-                      styles.guideSubHeading,
-                      { color: theme.text },
-                    ]}
-                  >
-                    2. Neuen Eintrag anlegen, duplizieren & bearbeiten
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    • Tippe unten rechts auf „+“, um einen neuen Eintrag zu erstellen. Datumsfelder nehmen 8 Ziffern (DDMMJJJJ) und Zeitfelder 4 Ziffern (HHMM) auf und formatieren sie automatisch.
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    • Mit „Duplizieren“ in der aufgeklappten Karte übernimmst du die Daten eines Eintrags als neuen Eintrag, um z. B. nur Datum oder Zeiten anzupassen.
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    • Ungültige Daten oder Uhrzeiten sowie eine Ankunft vor dem E-Mail-Empfang werden oben im Formular als sanfter Hinweis angezeigt; bereits gespeicherte Airlines erscheinen automatisch als Vorschlag.
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    • Über „+ Feld hinzufügen“ unter „Zusatzinfo“ kannst du beliebig viele eigene Bezeichnung/Inhalt-Paare ergänzen oder über „✕“ entfernen.
-                  </Text>
-
-                  <Text
-                    style={[
-                      styles.guideSubHeading,
-                      { color: theme.text },
-                    ]}
-                  >
-                    3. Excel-Export (.xlsx) & Zeitraumfilter
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    • Optional kannst du unter „Zeitraumfilter“ ein Von- und/oder Bis-Datum (`DD.MM.JJJJ`) angeben, um nur Einträge aus einem bestimmten Zeitraum (z. B. einem Monat) zu exportieren.
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    • „Excel direkt auf Handy speichern (.xlsx)“ speichert die Datei in den gewählten Ordner; „Excel-Datei teilen (.xlsx)“ öffnet das Teilen-Menü.
-                  </Text>
-
-                  <Text
-                    style={[
-                      styles.guideSubHeading,
-                      { color: theme.text },
-                    ]}
-                  >
-                    4. Backup & Wiederherstellen (.json)
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    • „Backup erstellen (.json)“ sichert alle Einträge und das Erscheinungsbild als JSON-Datei; „Backup wiederherstellen (.json)“ lädt ein vorhandenes Backup nach Bestätigung.
-                  </Text>
-
-                  <Text
-                    style={[
-                      styles.guideSubHeading,
-                      { color: theme.text },
-                    ]}
-                  >
-                    5. Dunkelmodus & Datenbank leeren
-                  </Text>
-                  <Text
-                    style={[styles.guideText, { color: theme.textSecondary }]}
-                  >
-                    • Mit „Dunkelmodus“ wechselst du zwischen hellem und dunklem Design. „Datenbank komplett leeren“ löscht nach Sicherheitsabfrage alle Einträge.
-                  </Text>
+                  <View style={styles.actionPairRow}>
+                    <TouchableOpacity
+                      onPress={handleCreateBackup}
+                      disabled={isBackupBusy}
+                      style={[
+                        styles.compactBtn,
+                        styles.flexBtn,
+                        { backgroundColor: theme.primary },
+                      ]}
+                    >
+                      <Text numberOfLines={1} style={styles.compactBtnText}>
+                        {isBackupBusy ? 'Sichere...' : 'Backup erstellen'}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={handleRestoreBackup}
+                      disabled={isBackupBusy}
+                      style={[
+                        styles.compactBtn,
+                        styles.flexBtn,
+                        { backgroundColor: theme.accent },
+                      ]}
+                    >
+                      <Text numberOfLines={1} style={styles.compactBtnText}>
+                        {isBackupBusy ? 'Lade...' : 'Wiederherstellen'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
 
+                {/* 4. BENUTZERHANDBUCH (EINKLAPPBAR) */}
+                <View
+                  style={[
+                    styles.box,
+                    { backgroundColor: theme.inputBg, borderColor: theme.border },
+                  ]}
+                >
+                  <TouchableOpacity
+                    onPress={toggleManualSection}
+                    activeOpacity={0.75}
+                    style={styles.accordionHeader}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.boxTitle,
+                          { color: theme.primary, marginBottom: 2 },
+                        ]}
+                      >
+                        BENUTZERHANDBUCH
+                      </Text>
+                      <Text
+                        style={[
+                          styles.compactHint,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        {manualExpanded
+                          ? 'Tippen zum Einklappen'
+                          : 'Bedienung, Eingaben, Export & Backup anzeigen'}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.expandChevron,
+                        { color: theme.textSecondary },
+                      ]}
+                    >
+                      {manualExpanded ? '▲' : '▼'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {manualExpanded ? (
+                    <View style={styles.manualBody}>
+                      <Text
+                        style={[styles.guideSubHeading, { color: theme.text }]}
+                      >
+                        1. Liste, Suche & Details
+                      </Text>
+                      <Text
+                        style={[
+                          styles.guideText,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        • Einträge sind nach Datum absteigend sortiert. Jede Karte zeigt links Logo, Airline und Flugnummer, in der Mitte das Datum und rechts die Differenz (HH:MM) bzw. „—“ bei fehlenden Zeiten.
+                      </Text>
+                      <Text
+                        style={[
+                          styles.guideText,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        • Durch Tippen auf eine Karte klappen E-Mail-Empfang, Ankunft, Abflug sowie Zusatzinfos auf. Dort kannst du den Eintrag bearbeiten, duplizieren oder löschen.
+                      </Text>
+                      <Text
+                        style={[
+                          styles.guideText,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        • Die Suche oben filtert live nach allen Feldern und Zusatzinfos; mit „✕“ wird das Suchfeld geleert.
+                      </Text>
+
+                      <Text
+                        style={[styles.guideSubHeading, { color: theme.text }]}
+                      >
+                        2. Einträge anlegen, duplizieren & bearbeiten
+                      </Text>
+                      <Text
+                        style={[
+                          styles.guideText,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        • Über „+“ unten rechts legst du neue Einträge an. Datum (8 Ziffern) und Uhrzeit (4 Ziffern) werden automatisch formatiert; bereits genutzte Airlines erscheinen als Vorschlag.
+                      </Text>
+                      <Text
+                        style={[
+                          styles.guideText,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        • Mit „Duplizieren“ übernimmst du vorhandene Angaben in einen neuen Eintrag, um z. B. nur Datum oder Zeiten anzupassen.
+                      </Text>
+                      <Text
+                        style={[
+                          styles.guideText,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        • Unter „Zusatzinfo“ lassen sich über „+ Feld hinzufügen“ beliebige Zusatzfelder ergänzen und über „✕“ entfernen. Ungültige Eingaben oder eine Ankunft vor dem E-Mail-Empfang werden oben im Formular als Hinweis angezeigt.
+                      </Text>
+
+                      <Text
+                        style={[styles.guideSubHeading, { color: theme.text }]}
+                      >
+                        3. Excel-Export (.xlsx) & Zeitraumfilter
+                      </Text>
+                      <Text
+                        style={[
+                          styles.guideText,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        • Optional kannst du „Von“ und/oder „Bis“ angeben, um nur Einträge innerhalb eines Zeitraums zu exportieren.
+                      </Text>
+                      <Text
+                        style={[
+                          styles.guideText,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        • Mit „Speichern“ legst du die .xlsx-Datei im gewählten Ordner ab, mit „Teilen“ versendest oder öffnest du sie über andere Apps.
+                      </Text>
+
+                      <Text
+                        style={[styles.guideSubHeading, { color: theme.text }]}
+                      >
+                        4. Backup (.json), Design & Datenbank
+                      </Text>
+                      <Text
+                        style={[
+                          styles.guideText,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        • „Backup erstellen“ sichert Einträge und Design als JSON-Datei; „Wiederherstellen“ lädt ein Backup nach Bestätigung.
+                      </Text>
+                      <Text
+                        style={[
+                          styles.guideText,
+                          { color: theme.textSecondary },
+                        ]}
+                      >
+                        • Der Dunkelmodus schaltet das Farbschema um. „Datenbank leeren“ löscht nach Sicherheitsabfrage alle Einträge.
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+
+                {/* 5. ENTWICKLER & DATENBANK LEEREN */}
                 <View
                   style={[
                     styles.box,
@@ -2616,24 +2639,21 @@ export default function App() {
                   ]}
                 >
                   <Text style={[styles.boxTitle, { color: theme.primary }]}>
-                    ENTWICKLERINFORMATIONEN
+                    ENTWICKLER
                   </Text>
                   <Text style={[styles.devText, { color: theme.text }]}>
-                    Entwickler: Özgür Cetin
+                    Özgür Cetin · ozgur.cetin@web.de
                   </Text>
-                  <Text style={[styles.devText, { color: theme.text }]}>
-                    E-Mail: ozgur.cetin@web.de
-                  </Text>
-                </View>
 
-                <TouchableOpacity
-                  onPress={handleResetDatabase}
-                  style={[styles.resetBtn, { borderColor: theme.danger }]}
-                >
-                  <Text style={{ color: theme.danger, fontWeight: '700' }}>
-                    Datenbank komplett leeren
-                  </Text>
-                </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={handleResetDatabase}
+                    style={[styles.resetBtn, { borderColor: theme.danger }]}
+                  >
+                    <Text style={{ color: theme.danger, fontWeight: '700', fontSize: 13.5 }}>
+                      Datenbank leeren
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </ScrollView>
             </View>
           </View>
@@ -2742,7 +2762,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     overflow: 'hidden',
-    flexShrink: 0,
   },
   airlineLogo: {
     width: 22,
@@ -2755,8 +2774,6 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '800',
     flex: 1,
-    flexShrink: 1,
-    lineHeight: 18,
   },
   oneLineDate: {
     width: 78,
@@ -2764,7 +2781,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
-    flexShrink: 0,
   },
   oneLineDiffBadge: {
     width: 56,
@@ -2773,18 +2789,13 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    flexShrink: 0,
   },
   oneLineDiffText: {
     fontSize: 11.5,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
-  expandChevron: {
-    fontSize: 11,
-    fontWeight: '800',
-    flexShrink: 0,
-  },
+  expandChevron: { fontSize: 11, fontWeight: '800' },
   expandedSection: {
     marginTop: 6,
   },
@@ -2813,22 +2824,9 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 10,
     marginTop: 10,
-    gap: 8,
+    gap: 6,
   },
   subText: { fontSize: 13 },
-  extraInfoItem: {
-    gap: 2,
-  },
-  extraInfoLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  extraInfoValue: {
-    fontSize: 13,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-    lineHeight: 18,
-  },
   cardActions: { flexDirection: 'row', gap: 8, marginTop: 12 },
   actionBtn: {
     flex: 1,
@@ -2905,8 +2903,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 4,
-    marginBottom: 4,
+    marginBottom: 6,
   },
   clearRangeText: {
     fontSize: 12,
@@ -2916,7 +2913,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     marginTop: 2,
-    marginBottom: 4,
+    marginBottom: 6,
   },
   input: {
     height: 44,
@@ -3004,12 +3001,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   removeBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
-  exportBtn: {
-    height: 46,
-    borderRadius: 12,
+  settingsScrollContent: {
+    paddingBottom: 24,
+  },
+  actionPairRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 2,
+  },
+  flexBtn: {
+    flex: 1,
+  },
+  compactBtn: {
+    height: 40,
+    borderRadius: 10,
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 8,
+    paddingHorizontal: 10,
+  },
+  compactBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
   saveBtn: {
     height: 48,
@@ -3023,15 +3036,31 @@ const styles = StyleSheet.create({
   box: {
     borderWidth: 1,
     borderRadius: 12,
-    padding: 14,
-    marginBottom: 14,
+    padding: 12,
+    marginBottom: 10,
   },
-  boxTitle: { fontSize: 12, fontWeight: '800', marginBottom: 8 },
+  boxTitle: { fontSize: 11.5, fontWeight: '800', marginBottom: 6 },
+  compactHint: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  accordionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  manualBody: {
+    marginTop: 8,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(148, 163, 184, 0.25)',
+  },
   guideSubHeading: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
-    marginTop: 10,
-    marginBottom: 4,
+    marginTop: 8,
+    marginBottom: 3,
   },
   switchRow: {
     flexDirection: 'row',
@@ -3039,15 +3068,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
-  switchLabel: { fontSize: 15, fontWeight: '700' },
-  guideText: { fontSize: 13, lineHeight: 19, marginBottom: 6 },
-  devText: { fontSize: 14, marginBottom: 4 },
+  switchLabel: { fontSize: 14.5, fontWeight: '700' },
+  guideText: { fontSize: 12.5, lineHeight: 18, marginBottom: 5 },
+  devText: { fontSize: 13, marginBottom: 10 },
   resetBtn: {
-    height: 46,
-    borderRadius: 12,
+    height: 38,
+    borderRadius: 10,
     borderWidth: 1.5,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 28,
   },
 });
