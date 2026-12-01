@@ -1628,30 +1628,25 @@ export default function App() {
       >
         <StatusBar barStyle="light-content" backgroundColor={theme.headerBg} />
 
-        <ImageBackground
-          source={require('./header_bg.png')}
-          style={[styles.header, { backgroundColor: theme.headerBg }]}
-          imageStyle={styles.headerBgImage}
-          resizeMode="cover"
-        >
-          <View
-            style={[
-              styles.headerOverlay,
-              {
-                backgroundColor: isDarkMode
-                  ? 'rgba(5, 8, 15, 0.55)'
-                  : 'rgba(11, 31, 58, 0.55)',
-              },
-            ]}
-          />
-
-          <View style={styles.brandRow}>
-            <View style={styles.appIconBadge}>
-              <Text style={styles.appIconText}>✈️</Text>
-            </View>
-            <Text style={[styles.headerTitle, { color: theme.headerText }]}>
-              Flugdatenbank
-            </Text>
+        <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
+          <View style={styles.bannerSlot}>
+            <ImageBackground
+              source={require('./header_bg.png')}
+              style={styles.headerBanner}
+              imageStyle={styles.headerBgImage}
+              resizeMode="cover"
+            >
+              <View
+                style={[
+                  styles.headerOverlay,
+                  {
+                    backgroundColor: isDarkMode
+                      ? 'rgba(5, 8, 15, 0.35)'
+                      : 'rgba(11, 31, 58, 0.35)',
+                  },
+                ]}
+              />
+            </ImageBackground>
           </View>
 
           <View style={styles.headerActions}>
@@ -1663,7 +1658,7 @@ export default function App() {
               <Text style={styles.gearIcon}>⚙️</Text>
             </TouchableOpacity>
           </View>
-        </ImageBackground>
+        </View>
 
         <View style={styles.topBar}>
           <View
@@ -2649,12 +2644,24 @@ export default function App() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: {
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    height: 68,
+    paddingLeft: 12,
+    paddingRight: 16,
+    paddingVertical: 10,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  bannerSlot: {
+    flex: 1,
+    height: '100%',
+    borderRadius: 12,
     overflow: 'hidden',
+    marginRight: 10,
+  },
+  headerBanner: {
+    width: '100%',
+    height: '100%',
   },
   headerBgImage: {
     width: '100%',
@@ -2663,37 +2670,16 @@ const styles = StyleSheet.create({
   headerOverlay: {
     ...StyleSheet.absoluteFillObject,
   },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flexShrink: 1,
-  },
-  appIconBadge: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: '#0284C7',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  appIconText: {
-    fontSize: 20,
-  },
-  headerTitle: {
-    fontSize: 21,
-    fontWeight: '800',
-  },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    flexShrink: 0,
   },
   gearBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.14)',
     justifyContent: 'center',
     alignItems: 'center',
   },
