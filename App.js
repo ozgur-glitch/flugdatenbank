@@ -1511,7 +1511,7 @@ export default function App() {
           </View>
 
           <Text
-            numberOfLines={1}
+            numberOfLines={2}
             style={[styles.oneLineTitle, { color: theme.primary }]}
           >
             {formatAirlineAndFlight(item.airline, item.flightNumber)}
@@ -1586,13 +1586,13 @@ export default function App() {
                   Zusatzinfo
                 </Text>
                 {item.extraFields.map((ex) => (
-                  <View key={ex.id} style={styles.alignedRow}>
+                  <View key={ex.id} style={styles.extraDetailRow}>
                     <Text
                       style={[styles.rowLabel, { color: theme.textSecondary }]}
                     >
                       {ex.label || 'Zusatzinfo'}:
                     </Text>
-                    <Text style={[styles.rowValue, { color: theme.text }]}>
+                    <Text style={[styles.extraDetailValue, { color: theme.text }]}>
                       {ex.value || '—'}
                     </Text>
                   </View>
@@ -2203,8 +2203,9 @@ export default function App() {
                         ref={(el) => {
                           extraInputRefs.current[`${field.id}_value`] = el;
                         }}
+                        multiline
                         style={[
-                          styles.input,
+                          styles.multilineInput,
                           {
                             backgroundColor: theme.card,
                             color: theme.text,
@@ -2771,7 +2772,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   oneLineTitle: {
-    fontSize: 13.5,
+    fontSize: 13,
+    lineHeight: 16,
     fontWeight: '800',
     flex: 1,
   },
@@ -2807,6 +2809,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
+  extraDetailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
   rowLabel: {
     fontSize: 13,
     fontWeight: '700',
@@ -2816,6 +2824,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
+  extraDetailValue: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    textAlign: 'right',
+    flex: 1,
     fontVariant: ['tabular-nums'],
   },
   bold: { fontWeight: '700' },
@@ -2921,6 +2937,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 12,
     fontSize: 14,
+    marginBottom: 6,
+  },
+  multilineInput: {
+    minHeight: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    lineHeight: 19,
     marginBottom: 6,
   },
   suggestionBox: {
