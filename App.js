@@ -16,6 +16,7 @@ import {
   LayoutAnimation,
   UIManager,
   Image,
+  ImageBackground,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -1627,7 +1628,23 @@ export default function App() {
       >
         <StatusBar barStyle="light-content" backgroundColor={theme.headerBg} />
 
-        <View style={[styles.header, { backgroundColor: theme.headerBg }]}>
+        <ImageBackground
+          source={require('./Header_bg.png')}
+          style={[styles.header, { backgroundColor: theme.headerBg }]}
+          imageStyle={styles.headerBgImage}
+          resizeMode="cover"
+        >
+          <View
+            style={[
+              styles.headerOverlay,
+              {
+                backgroundColor: isDarkMode
+                  ? 'rgba(5, 8, 15, 0.55)'
+                  : 'rgba(11, 31, 58, 0.55)',
+              },
+            ]}
+          />
+
           <View style={styles.brandRow}>
             <View style={styles.appIconBadge}>
               <Text style={styles.appIconText}>✈️</Text>
@@ -1646,7 +1663,7 @@ export default function App() {
               <Text style={styles.gearIcon}>⚙️</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </ImageBackground>
 
         <View style={styles.topBar}>
           <View
@@ -2637,6 +2654,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    overflow: 'hidden',
+  },
+  headerBgImage: {
+    width: '100%',
+    height: '100%',
+  },
+  headerOverlay: {
+    ...StyleSheet.absoluteFillObject,
   },
   brandRow: {
     flexDirection: 'row',
