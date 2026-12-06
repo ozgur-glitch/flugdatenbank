@@ -1647,64 +1647,71 @@ export default function App() {
                   styles.headerOverlay,
                   {
                     backgroundColor: isDarkMode
-                      ? 'rgba(5, 8, 15, 0.35)'
-                      : 'rgba(11, 31, 58, 0.35)',
+                      ? 'rgba(5, 8, 15, 0.25)'
+                      : 'rgba(11, 31, 58, 0.25)',
                   },
                 ]}
               />
             </ImageBackground>
           </View>
+        </View>
 
-          <View style={styles.headerActions}>
+        <View style={styles.topBar}>
+          <View style={styles.searchRow}>
+            <View
+              style={[
+                styles.searchWrapper,
+                {
+                  backgroundColor: theme.card,
+                  borderColor: theme.border,
+                },
+              ]}
+            >
+              <Text style={[styles.searchIcon, { color: theme.textMuted }]}>
+                🔍
+              </Text>
+              <TextInput
+                style={[styles.searchInput, { color: theme.text }]}
+                placeholder="Suchen..."
+                placeholderTextColor={theme.textMuted}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                returnKeyType="search"
+              />
+              {searchQuery.length > 0 ? (
+                <TouchableOpacity
+                  onPress={() => setSearchQuery('')}
+                  style={[
+                    styles.clearSearchBtn,
+                    { backgroundColor: theme.primarySoft },
+                  ]}
+                  accessibilityLabel="Suchfeld leeren"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text
+                    style={[styles.clearSearchText, { color: theme.primary }]}
+                  >
+                    ✕
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+
             <TouchableOpacity
               onPress={() => setSettingsModalVisible(true)}
-              style={styles.gearBtn}
+              style={[
+                styles.gearBtn,
+                {
+                  backgroundColor: theme.card,
+                  borderColor: theme.border,
+                },
+              ]}
               accessibilityLabel="Einstellungen"
             >
               <Text style={styles.gearIcon}>⚙️</Text>
             </TouchableOpacity>
           </View>
-        </View>
 
-        <View style={styles.topBar}>
-          <View
-            style={[
-              styles.searchWrapper,
-              {
-                backgroundColor: theme.card,
-                borderColor: theme.border,
-              },
-            ]}
-          >
-            <Text style={[styles.searchIcon, { color: theme.textMuted }]}>
-              🔍
-            </Text>
-            <TextInput
-              style={[styles.searchInput, { color: theme.text }]}
-              placeholder="Suchen..."
-              placeholderTextColor={theme.textMuted}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              returnKeyType="search"
-            />
-            {searchQuery.length > 0 ? (
-              <TouchableOpacity
-                onPress={() => setSearchQuery('')}
-                style={[
-                  styles.clearSearchBtn,
-                  { backgroundColor: theme.primarySoft },
-                ]}
-                accessibilityLabel="Suchfeld leeren"
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Text
-                  style={[styles.clearSearchText, { color: theme.primary }]}
-                >
-                  ✕
-                </Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
           <Text style={[styles.countText, { color: theme.textSecondary }]}>
             Einträge: {filteredFlights.length}
           </Text>
@@ -2667,20 +2674,13 @@ export default function App() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: {
-    height: 68,
-    paddingLeft: 12,
-    paddingRight: 16,
-    paddingVertical: 10,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    height: 76,
+    width: '100%',
+    overflow: 'hidden',
   },
   bannerSlot: {
-    flex: 1,
+    width: '100%',
     height: '100%',
-    borderRadius: 12,
-    overflow: 'hidden',
-    marginRight: 10,
   },
   headerBanner: {
     width: '100%',
@@ -2693,22 +2693,14 @@ const styles = StyleSheet.create({
   headerOverlay: {
     ...StyleSheet.absoluteFillObject,
   },
-  headerActions: {
+  topBar: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
+  searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexShrink: 0,
+    gap: 8,
   },
-  gearBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  gearIcon: { fontSize: 18 },
-  topBar: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
   searchWrapper: {
+    flex: 1,
     height: 46,
     borderRadius: 12,
     borderWidth: 1,
@@ -2717,6 +2709,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  gearBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    flexShrink: 0,
+  },
+  gearIcon: { fontSize: 18 },
   searchIcon: {
     fontSize: 15,
     marginRight: 8,
